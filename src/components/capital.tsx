@@ -34,8 +34,9 @@ export function CapitalGiro({
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const latest = useRef(draft);
   const dirty = useRef(false);
+  const [pendente, setPendente] = useState(false);
   function persist(next: Capital) {
-    atualizar((d) => {
+    dirty.current = !atualizar((d) => {
       d.capitais ??= [];
       const i = d.capitais.findIndex(
         (x) => x.restaurante_id === restaurante.id && x.competencia === mes,
@@ -43,11 +44,11 @@ export function CapitalGiro({
       if (i < 0) d.capitais.push(next);
       else d.capitais[i] = next;
     });
-    dirty.current = false;
   }
   function flush() {
     if (timer.current) clearTimeout(timer.current);
     if (dirty.current) persist(latest.current);
+    setPendente(dirty.current);
   }
   useEffect(
     () => () => {
@@ -90,8 +91,9 @@ export function CapitalGiro({
     setDraft(next);
     latest.current = next;
     dirty.current = true;
+    setPendente(true);
     if (timer.current) clearTimeout(timer.current);
-    timer.current = setTimeout(() => persist(next), 600);
+    timer.current = setTimeout(flush, 600);
   }
   const decimal = (v: number) =>
     v.toLocaleString("pt-BR", {
@@ -113,6 +115,7 @@ export function CapitalGiro({
     <Panel title="Capital de giro">
       <div
         className={`capital-result ${result.necessario === null ? "notice warning" : "stat"}`}
+        data-dirty={pendente}
         role="status"
       >
         {result.necessario === null ? (

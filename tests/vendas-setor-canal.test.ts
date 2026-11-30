@@ -1,6 +1,9 @@
 import { expect, it } from "vitest";
-import { importarVendasSetorCanal } from "../src/lib/vendas-setor-canal";
+import { importarVendasSetorCanal, lerVendasRealizadasAnotai, registrarVendasRealizadasAnotai } from "../src/lib/vendas-setor-canal";
 import type { VendaAnotaiMensal } from "../src/lib/vendas-anotai";
+import { resumoVendas } from "../src/lib/resumo-vendas";
+import { validarBackup } from "../src/lib/storage";
+import { criarBase } from "../src/lib/storage/seed";
 
 const setores = [
   { id: "nativos", nome: "Nativo’s Sushi" },
@@ -41,6 +44,50 @@ const itensCsv = [
 
 const importar = (override?: Partial<Parameters<typeof importarVendasSetorCanal>[0]>) =>
   importarVendasSetorCanal({ pedidosCsv, itensCsv, setores, referencia, ...override });
+
+it("atualiza o realizado e o consolidado com um CSV de pedidos e sinaliza o detalhamento anterior", () => {
+  const db = criarBase();
+  db.vendasAnotai = [referencia];
+  db.vendasSetorCanal = [importar()];
+  const csv = [
+    "Número do Pedido,Data,Retirada,Subtotal (Total - Valor do frete),Valor do frete,Valor total,Status",
+    "110,28/11/2026,Delivery,30,10,40,Finalizado",
+    "111,30/11/2026,Delivery,50,10,60,Produção",
+    "112,29/11/2026,Delivery,20,10,30,Pedido online expirado",
+  ].join("\n");
+  const importacao = lerVendasRealizadasAnotai(csv, "2026-11", false, referencia);
+  expect(importacao).toMatchObject({ abertos: 1, expiradosPendentes: 1, venda: { pedidosExportados: 3 } });
+  expect(() => lerVendasRealizadasAnotai(csv, "2026-11", true, referencia)).toThrow("pedidos em aberto");
+  registrarVendasRealizadasAnotai(db, importacao.venda);
+  expect(validarBackup(db)).toBeDefined();
+  expect(db.faturamentosConsolidados).toMatchObject([{ valor: 3000, periodoAte: "2026-11-30" }]);
+  expect(resumoVendas(db, "2026-11", "a-vila")).toMatchObject({ total: 3000, matrizDesatualizada: true });
+  expect(resumoVendas(db, "2026-11", "bar").total).toBeNull();
+});
+
+it("carrega apenas expirados já contabilizados no realizado e na matriz", () => {
+  const comPagos: VendaAnotaiMensal = {
+    ...referencia,
+    expiradosPorCanal: {
+      delivery: { pedidos: 1, subtotal: 2_000, frete: 1_000, total: 3_000 },
+      retirada: { pedidos: 0, subtotal: 0, frete: 0, total: 0 },
+      salao: { pedidos: 0, subtotal: 0, frete: 0, total: 0 },
+    },
+  };
+  const csv = [
+    "Número do Pedido,Data,Retirada,Subtotal (Total - Valor do frete),Valor do frete,Valor total,Status",
+    "112,29/11/2026,Delivery,40,10,50,Pedido online expirado",
+    "111,22/11/2026,Delivery,20,10,30,Pedido online expirado",
+    "110,28/11/2026,Delivery,30,10,40,Finalizado",
+  ].join("\n");
+  const { venda, expiradosPendentes } = lerVendasRealizadasAnotai(csv, "2026-11", false, comPagos);
+  expect(expiradosPendentes).toBe(1);
+  expect(venda.expiradosPorCanal).toEqual(comPagos.expiradosPorCanal);
+  expect(importar({
+    referencia: venda, pedidosCsv: csv,
+    itensCsv: "pedido,data,setor,valor_liquido\n110,28/11/2026,bora,30\n111,22/11/2026,bora,20",
+  }).linhas).toEqual([{ restaurante_id: "bora", canal: "delivery", pedidos: 2, subtotal: 5000 }]);
+});
 
 it("cruza pedido e data, distribui pedidos mistos e agrega os valores líquidos sem frete", () => {
   const resultado = importar();

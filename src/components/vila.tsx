@@ -110,7 +110,7 @@ export function Vila() {
         </p>
         {receitaAnotai && (
           <p>
-            A receita do Anotaí é o subtotal dos pedidos finalizados, sem frete.
+            A receita do Anotaí soma os pedidos finalizados e os expirados confirmados como pagos, sem frete.
             {receitaAnotai.periodoAte && ` Dados até ${receitaAnotai.periodoAte.slice(8, 10)}/${receitaAnotai.periodoAte.slice(5, 7)}.`}
             {receitaAnotai.coberturaSalao === "ausente" && " Sem cobertura do salão."}
             {receitaAnotai.coberturaSalao === "parcial" && " Cobertura parcial do salão."}

@@ -3,6 +3,7 @@ import { demonstrativo } from "./financeiro";
 import { resumoCompra } from "./purchases";
 import type { Database } from "./types";
 import { operacoes, rateioAluguel } from "./rateio";
+import type { FaturamentoConsolidado } from "./vendas-anotai";
 
 export interface MesRelatorio {
   mes: string;
@@ -10,6 +11,9 @@ export interface MesRelatorio {
   compras: number | null;
   resultado: number | null;
   receita: number | null;
+  fonteReceita: ReturnType<typeof demonstrativo>["fonteReceita"];
+  receitaAnotai: FaturamentoConsolidado | null;
+  receitaParcial: boolean;
   cmv: number | null;
   quantidadeCompras: number;
   setoresFechados: number;
@@ -85,7 +89,12 @@ function apurarMes(db: Database, mes: string, setor: string) {
   const atual: MesRelatorio = {
     mes, fixos: totalFixos,
     compras: somar(setores.map((r) => r.compras)),
-    resultado: dre.resultado, receita: dre.receita, cmv: dre.cmv,
+    resultado: dre.resultado,
+    receita: dre.receita,
+    fonteReceita: dre.fonteReceita,
+    receitaAnotai: dre.receitaAnotai,
+    receitaParcial: dre.receitaParcial,
+    cmv: dre.cmv,
     quantidadeCompras,
     setoresFechados: setores.filter((r) => r.resultado !== null).length,
     setoresTotal: setores.length,

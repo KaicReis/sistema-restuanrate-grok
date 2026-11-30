@@ -1,6 +1,9 @@
 import { describe, it, expect } from "vitest";
 import {
+  compraDeReferencia,
   confirmarCompra,
+  prepararLinha,
+  referenciaDaLinha,
   sugerirInsumo,
   type Compra,
 } from "../src/lib/purchases";
@@ -61,6 +64,95 @@ describe("compras e importação", () => {
     confirmarCompra(db, old);
     expect(i.preco).toBe(2000);
     expect(i.historicoPrecos?.["2026-10"].preco).toBe(1000);
+  });
+  it("não duplica a chave fiscal nem a conta a pagar ao reler a nota", () => {
+    const db = criarBase();
+    const chave = "29261101234567000190550010000001231000000010";
+    const n = { ...note("original", "bar"), chave };
+    confirmarCompra(db, n, false, "2026-11-30");
+    expect(() => confirmarCompra(db, { ...n, id: "outro-id", chave: "NFe" + chave }, false, "2026-11-30"))
+      .toThrow("Compra já confirmada");
+    expect(db.compras).toHaveLength(1);
+    expect(db.movimentosCaixa).toHaveLength(1);
+  });
+  it("identifica o resumo da mesma NF-e e distingue documento comercial de numeração idêntica", () => {
+    const db = criarBase();
+    const chave = "29261101234567000190550010000001231000000010";
+    const n = { ...note("detalhada", "bar"), chave, totalNota: 20 };
+    const resumo = { ...n, id: "resumo", chave: undefined, itens: [],
+      originais: { registro: "resumo-documento", numeroDocumento: "123", tipo: "NF-e" } };
+    db.compras = [resumo];
+    expect(() => confirmarCompra(db, n)).toThrow("Compra já confirmada");
+    resumo.originais.tipo = "Pré-venda";
+    confirmarCompra(db, n);
+    expect(db.compras).toHaveLength(2);
+  });
+  it("recalcula por fatia apenas com uma contagem conhecida da nova embalagem", () => {
+    const db = criarBase();
+    const primeira = note("primeira", "bar");
+    primeira.itens[0] = { nome: "Queijo 2,27 kg 160 FATIAS", quantidade: 1, unidade: "kg",
+      unidadeComercial: "PC", conteudo: 2.27, valorUnitario: 98.96, total: 98.96 };
+    confirmarCompra(db, primeira);
+    const i = db.insumos.at(-1)!;
+    const igual = note("igual", "bar");
+    igual.itens[0] = { nome: "Queijo", quantidade: 2, unidade: "kg", unidadeComercial: "PC",
+      conteudo: 2.27, valorUnitario: 112, total: 224, insumo_id: i.id };
+    confirmarCompra(db, igual);
+    expect(i.unidadesNaCompra).toBe(320);
+    const diferente = note("diferente", "bar");
+    diferente.itens[0] = { ...igual.itens[0], conteudo: 3 };
+    const antes = structuredClone(db);
+    expect(() => confirmarCompra(db, diferente)).toThrow(/fatias por embalagem/);
+    expect(db).toEqual(antes);
+    diferente.itens[0].unidadesPorEmbalagem = 180;
+    confirmarCompra(db, diferente);
+    expect(i.unidadesNaCompra).toBe(360);
+    expect(i.preco / i.unidadesNaCompra!).toBeCloseTo(11200 / 180);
+  });
+  it("usa o rendimento vigente na data da compra retroativa", () => {
+    const db = criarBase();
+    const chave = "teste-rendimento";
+    const outubro = { preco: 1000, quantidade: 1, unidade: "kg" as const, rendimento: 100 };
+    const novembro = { ...outubro, rendimento: 80 };
+    db.insumos.push({ id: chave, nome: "Tomate teste", restaurante_id: "bar", ...novembro,
+      historicoPrecos: { "2026-10": outubro, "2026-11": novembro } });
+    const n = note("retroativa", "bar");
+    n.data = "2026-10-15";
+    n.itens[0].insumo_id = chave;
+    confirmarCompra(db, n);
+    expect(insumosMes(db, "2026-10").find((i) => i.id === chave)?.rendimento).toBe(100);
+    expect(insumosMes(db, "2026-11").find((i) => i.id === chave)?.rendimento).toBe(80);
+  });
+  it("revisa conteúdo declarado diferente e não aplica conversão de caixa a unidade", () => {
+    const db = criarBase();
+    const n = note("caixa", "bar");
+    n.itens[0] = { nome: "Pão 36UN", codigo: "123", quantidade: 1, unidade: "un", unidadeComercial: "CX",
+      conteudo: 36, valorUnitario: 72, total: 72 };
+    confirmarCompra(db, n);
+    const id = db.insumos.at(-1)!.id;
+    const base = { ...n.itens[0], conteudo: undefined };
+    expect(prepararLinha(db, "bar", n, { ...base, nome: "Pão 24UN" })).toMatchObject({
+      insumo_id: id, conteudo: 24, conversaoPendente: true,
+    });
+    expect(prepararLinha(db, "bar", n, { ...base, nome: "Pão", unidadeComercial: "UN" })).toMatchObject({
+      insumo_id: id, conteudo: 1, conversaoPendente: false,
+    });
+  });
+  it("preserva decimais do XML e recupera o lote real até a competência exibida", () => {
+    const db = criarBase();
+    const n = note("precisa", "bar");
+    n.itens[0] = { ...n.itens[0], quantidade: 3.0947, valorUnitario: 48.4812345679, total: 150.03 };
+    confirmarCompra(db, n);
+    const i = db.insumos.at(-1)!;
+    expect(i.preco / i.quantidade / 100).toBeCloseTo(48.4812345679, 10);
+    expect(() => validarBackup(JSON.parse(JSON.stringify(db)))).not.toThrow();
+    expect(compraDeReferencia(db, i, "2026-10")).toBeUndefined();
+    const referencia = compraDeReferencia(db, i, "2026-11")!;
+    expect(referenciaDaLinha(referencia.linha)).toEqual({ quantidade: 3.0947, preco: 15003 });
+    const linhaLegada = { ...n.itens[0], insumo_id: i.id, quantidade: 3.094, valorUnitario: 48.48, total: 150 };
+    db.compras = [{ ...n, itens: [linhaLegada] }];
+    expect(compraDeReferencia(db, { ...i, preco: 14_999_712, quantidade: 3094 }, "2026-11")?.linha)
+      .toEqual(linhaLegada);
   });
   it("recusa data inexistente, totais divergentes e nenhuma linha selecionada", () => {
     for (const mutate of [

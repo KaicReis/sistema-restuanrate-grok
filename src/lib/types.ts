@@ -42,6 +42,7 @@ export interface RegraRecebimento {
 export interface Canal extends Registro {
   competencia: string;
   nome: string;
+  escopo?: string;
   taxas: Taxa[];
   recebimentos?: RegraRecebimento[];
   custoUnidade: number;

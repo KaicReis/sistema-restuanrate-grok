@@ -35,7 +35,8 @@ export function RelatorioInsumos({ setor, mes }: { setor: string; mes: string })
     ?? insumos.find((insumo) => historicoInsumo(insumo, mes).historico.length > 0)
     ?? insumos[0];
   const dados = selecionado ? historicoInsumo(selecionado, mes) : null;
-  const pontos = dados?.historico.filter((item) => item.unidade === dados.atual?.unidade).slice(0, 6).reverse() ?? [];
+  const unidadeHistorico = (dados?.atual ?? dados?.anterior)?.unidade;
+  const pontos = dados?.historico.filter((item) => item.unidade === unidadeHistorico).slice(0, 6).reverse() ?? [];
   const maior = Math.max(1, ...pontos.map(({ valor }) => valor));
 
   return (
@@ -66,46 +67,53 @@ export function RelatorioInsumos({ setor, mes }: { setor: string; mes: string })
                   {" em relação a "}{rotuloMes(dados.anterior.competencia)}.
                 </p>
               )}
-              {pontos.length > 1 && (
-                <div aria-hidden="true" style={{ display: "grid", gap: "0.5rem", marginBlock: "0.9rem" }}>
-                  {pontos.map((item) => (
-                    <div key={item.competencia} style={{ display: "grid", gridTemplateColumns: "7.25rem minmax(0, 1fr)", alignItems: "center", gap: "0.5rem" }}>
-                      <span className="muted">{rotuloMes(item.competencia)}</span>
-                      <div style={{ height: "0.55rem", background: "#dce5db", borderRadius: "1rem", overflow: "hidden" }}>
-                        <div style={{ width: `${item.valor / maior * 100}%`, height: "100%", background: "var(--green)", borderRadius: "inherit" }} />
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-              <details>
-                <summary>Consultar preços por mês</summary>
-                <div style={{ overflowX: "auto" }}>
-                  <table aria-label="Preços de compra por competência" style={{ width: "100%", borderSpacing: "0 0.3rem" }}>
-                    <thead>
-                      <tr>
-                        <th scope="col" style={{ textAlign: "start" }}>Competência</th>
-                        <th scope="col" style={{ textAlign: "end" }}>Preço de compra</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {dados.historico.map((item) => (
-                        <tr key={item.competencia}>
-                          <th scope="row" style={{ textAlign: "start", fontWeight: 400 }}>{rotuloMes(item.competencia)}</th>
-                          <td style={{ textAlign: "end" }}>{preco(item)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </details>
             </>
+          ) : dados.competenciaPendente ? (
+            <p className="muted" style={{ marginBlock: "0.75rem" }}>
+              <strong>Preço pendente em {rotuloMes(dados.competenciaPendente)}.</strong>
+              {dados.anterior && ` O último preço confirmado foi de ${preco(dados.anterior)} em ${rotuloMes(dados.anterior.competencia)}.`}
+            </p>
           ) : (
             <p className="muted" style={{ marginBlock: "0.75rem" }}>
               {dados.referencia
                 ? `Referência sem data de compra · ${preco(dados.referencia)}.`
                 : "Nenhum preço confirmado até a competência selecionada."}
             </p>
+          )}
+          {pontos.length > 1 && (
+            <div aria-hidden="true" style={{ display: "grid", gap: "0.5rem", marginBlock: "0.9rem" }}>
+              {pontos.map((item) => (
+                <div key={item.competencia} style={{ display: "grid", gridTemplateColumns: "7.25rem minmax(0, 1fr)", alignItems: "center", gap: "0.5rem" }}>
+                  <span className="muted">{rotuloMes(item.competencia)}</span>
+                  <div style={{ height: "0.55rem", background: "#dce5db", borderRadius: "1rem", overflow: "hidden" }}>
+                    <div style={{ width: `${item.valor / maior * 100}%`, height: "100%", background: "var(--green)", borderRadius: "inherit" }} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+          {dados.historico.length > 0 && (
+            <details>
+              <summary>Consultar preços por mês</summary>
+              <div style={{ overflowX: "auto" }}>
+                <table aria-label="Preços de compra por competência" style={{ width: "100%", borderSpacing: "0 0.3rem" }}>
+                  <thead>
+                    <tr>
+                      <th scope="col" style={{ textAlign: "start" }}>Competência</th>
+                      <th scope="col" style={{ textAlign: "end" }}>Preço de compra</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {dados.historico.map((item) => (
+                      <tr key={item.competencia}>
+                        <th scope="row" style={{ textAlign: "start", fontWeight: 400 }}>{rotuloMes(item.competencia)}</th>
+                        <td style={{ textAlign: "end" }}>{preco(item)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </details>
           )}
           <p className="muted" style={{ marginBlock: "0.85rem 0" }}>
             O histórico inclui preços cadastrados diretamente nos insumos. Consulte Compras para ver os gastos registrados.

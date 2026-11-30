@@ -3,7 +3,7 @@ import { validarNota } from "./purchase-validation";
 import { preservarUnidadesDeFicha } from "./dna";
 import { insumosMes } from "./v2";
 import { z } from "zod";
-import type { Database, Unidade } from "./types";
+import type { Database, Insumo, Unidade } from "./types";
 import Decimal from "decimal.js";
 import { numeroBR } from "./purchase-numbers";
 import { LIMITE_CENTAVOS_CAIXA, type MovimentoCaixa } from "./fluxo-caixa";
@@ -24,6 +24,7 @@ export const linhaSchema = z.object({
   codigo: z.string().max(500).optional(),
   unidadeComercial: z.string().max(30).optional(),
   conteudo: numero.refine((v) => v > 0).optional(),
+  unidadesPorEmbalagem: numero.refine((v) => Number.isSafeInteger(v) && v > 0).optional(),
   conversaoPendente: z.boolean().optional(),
   descontoItem: numero.optional(),
   originais: z.record(z.string(), z.string().nullable()).optional(),
@@ -62,6 +63,29 @@ export const compraRegistradaSchema = compraBaseSchema.refine(
 );
 // Extração e revisão usam reais; somente a confirmação converte em centavos.
 export type Compra = z.infer<typeof compraSchema>;
+
+export function chaveFiscal(compra: Pick<Compra, "chave" | "originais">) {
+  return [compra.chave, compra.originais?.chave]
+    .map((chave) => chave?.trim().replace(/^NFe/i, "").replace(/[ .-]/g, ""))
+    .find((chave) => chave !== undefined && /^\d{44}$/.test(chave));
+}
+
+function resumoDaMesmaNota(resumo: Compra, nota: Compra, chave: string) {
+  if (resumo.originais?.registro !== "resumo-documento" ||
+      resumo.data !== nota.data || resumo.restaurante_id !== nota.restaurante_id) return false;
+  const modelo = chave.slice(20, 22);
+  const tipo = normalizar(resumo.originais.tipo ?? "").replace(/-/g, "");
+  const numeroDocumento = resumo.originais.numeroDocumento?.trim();
+  const serie = resumo.originais.serie?.trim();
+  if (!((tipo === "NFE" && modelo === "55") || (tipo === "NFCE" && modelo === "65")) ||
+      !numeroDocumento || !/^\d+$/.test(numeroDocumento) ||
+      Number(numeroDocumento) !== Number(chave.slice(25, 34)) ||
+      (serie && (!/^\d+$/.test(serie) || Number(serie) !== Number(chave.slice(22, 25)))) ||
+      resumo.totalNota !== nota.totalNota) return false;
+  const emitente = resumo.emitente?.replace(/\D/g, "");
+  return emitente ? emitente === chave.slice(6, 20) :
+    normalizar(resumo.fornecedor) === normalizar(nota.fornecedor);
+}
 export function sugerirInsumo(db: Database, operacao: string, nome: string) {
   const normal = (s: string) =>
     s
@@ -96,34 +120,33 @@ export function confirmarCompra(
     )
   )
     throw new Error("Operação inválida");
-  if (db.compras?.some((c) => c.id === compra.id))
+  const chave = chaveFiscal(compra);
+  if (db.compras?.some((c) => c.id === compra.id ||
+      (chave && (chaveFiscal(c) === chave || resumoDaMesmaNota(c, compra, chave)))))
     throw new Error("Compra já confirmada");
   if (compra.itens.every((i) => i.ignorar))
     throw new Error("Selecione pelo menos um item");
   if (!conferido && !validarNota(compra).valido)
     throw new Error("Confira as divergências aritméticas das linhas da nota");
   const conta = vencimento ? contaDaCompra(compra, vencimento) : undefined;
-  // Validate every row before mutating the database (confirmation is atomic).
-  for (const linha of compra.itens) {
-    if (linha.ignorar) continue;
-    if (linha.conversaoPendente)
-      throw new Error("Revise o conteúdo da embalagem: " + linha.nome);
-    if (
-      linha.insumo_id &&
-      !db.insumos.some(
-        (i) =>
-          i.id === linha.insumo_id &&
-          i.restaurante_id === compra.restaurante_id &&
-          !insumoArquivado(i),
-      )
-    )
-      throw new Error("Insumo de outra operação, arquivado ou inexistente");
-  }
   const mes = compra.data.slice(0, 7);
   const insumosNoMes = new Map(insumosMes(db, mes).map((i) => [i.id, i]));
-  for (const linha of compra.itens) {
-    if (linha.ignorar) continue;
-    const custo = snapshotCusto(linha);
+  // Validate all rows and calculate their snapshots before changing any records.
+  const atualizacoes = compra.itens.filter((linha) => !linha.ignorar).map((linha) => {
+    if (linha.conversaoPendente)
+      throw new Error("Revise o conteúdo da embalagem: " + linha.nome);
+    const insumo = linha.insumo_id ? insumosNoMes.get(linha.insumo_id) : undefined;
+    if (linha.insumo_id && (!insumo || insumo.restaurante_id !== compra.restaurante_id || insumoArquivado(insumo)))
+      throw new Error("Insumo de outra operação, arquivado ou inexistente");
+    const unidades = unidadesDaEmbalagem(db, mes, linha, insumo);
+    if (unidades !== undefined) linha.unidadesPorEmbalagem = unidades;
+    const competencias = Object.keys(insumo?.historicoPrecos ?? {});
+    const rendimento = insumo && (!competencias.length || competencias.some((competencia) => competencia <= mes))
+      ? insumo.rendimento
+      : 100;
+    return { linha, custo: snapshotCusto(linha), anterior: insumo, rendimento };
+  });
+  for (const { linha, custo, anterior, rendimento } of atualizacoes) {
     let insumo = db.insumos.find(
       (i) =>
         i.id === linha.insumo_id && i.restaurante_id === compra.restaurante_id,
@@ -144,26 +167,27 @@ export function confirmarCompra(
       db.insumos.push(insumo);
       linha.insumo_id = insumo.id;
     }
-    const anterior = insumosNoMes.get(insumo.id);
     if (anterior) preservarUnidadesDeFicha(db, anterior, linha.unidade);
     // O preço vem exclusivamente de vUnCom; totais e despesas são informativos.
     const h = {
       preco: custo.preco,
       quantidade: custo.quantidade,
       unidade: linha.unidade,
-      rendimento: insumo.rendimento,
+      unidadesNaCompra: custo.unidadesNaCompra,
+      rendimento,
       precoPendente: false,
     };
     if (linha.unidadeComercial) {
       const key = chaveConversao(compra, linha);
+      const chaveAntiga = chaveConversao(compra, { ...linha, unidadeComercial: undefined });
       for (const outro of db.insumos.filter(
         (i) =>
           i.restaurante_id === compra.restaurante_id && i.id !== insumo!.id,
       ))
         if (outro.conversoes)
-          outro.conversoes = outro.conversoes.filter((c) => c.chave !== key);
+          outro.conversoes = outro.conversoes.filter((c) => c.chave !== key && c.chave !== chaveAntiga);
       insumo.conversoes ??= [];
-      insumo.conversoes = insumo.conversoes.filter((c) => c.chave !== key);
+      insumo.conversoes = insumo.conversoes.filter((c) => c.chave !== key && c.chave !== chaveAntiga);
       insumo.conversoes.push({
         chave: key,
         conteudo: linha.conteudo ?? 1,
@@ -184,7 +208,6 @@ export function confirmarCompra(
     const latest = Object.keys(insumo.historicoPrecos).sort().at(-1);
     if (latest === mes) {
       Object.assign(insumo, h);
-      delete insumo.unidadesNaCompra;
     }
   }
   db.compras ??= [];
@@ -253,12 +276,14 @@ const normalizar = (s: string) =>
     .trim();
 export function chaveConversao(
   nota: Pick<Compra, "fornecedor" | "emitente">,
-  linha: Pick<Compra["itens"][number], "codigo" | "nome">,
+  linha: Pick<Compra["itens"][number], "codigo" | "nome" | "unidadeComercial">,
 ) {
+  const comercial = normalizar(linha.unidadeComercial ?? "");
   return JSON.stringify([
     nota.emitente?.replace(/\D/g, "") || normalizar(nota.fornecedor),
     linha.codigo ? "codigo" : "descricao",
     normalizar(linha.codigo || linha.nome),
+    ...(comercial ? [comercial] : []),
   ]);
 }
 export function extrairEmbalagem(
@@ -294,7 +319,7 @@ export function extrairEmbalagem(
       conversaoPendente: false,
     };
   }
-  const u = comercial.toUpperCase();
+  const u = comercialNormal;
   if (["KG", "G", "L", "ML", "UN"].includes(u))
     return {
       conteudo: 1,
@@ -331,42 +356,49 @@ export function prepararLinha(
   linha: Compra["itens"][number],
 ) {
   const chave = chaveConversao(nota, linha);
-  const insumo = db.insumos.find(
-    (i) =>
-      i.restaurante_id === operacao &&
-      !insumoArquivado(i) &&
-      i.conversoes?.some((c) => c.chave === chave),
-  );
-  const salvo = insumo?.conversoes?.find((c) => c.chave === chave);
-  if (salvo) {
+  const chaveLegada = chaveConversao(nota, { ...linha, unidadeComercial: undefined });
+  const ativos = db.insumos.filter((i) => i.restaurante_id === operacao && !insumoArquivado(i));
+  const insumo = ativos.find((i) => i.conversoes?.some((c) => c.chave === chave)) ??
+    ativos.find((i) => i.conversoes?.some((c) => c.chave === chaveLegada)) ??
+    ativos.find((i) => i.conversoes?.some((c) => c.chave.startsWith(chaveLegada.slice(0, -1) + ",")));
+  const exato = insumo?.conversoes?.find((c) => c.chave === chave);
+  const legado = insumo?.conversoes?.find((c) => c.chave === chaveLegada);
+  const anterior = legado && !exato && insumo ? [...(db.compras ?? [])].reverse().find((compra) =>
+    compra.restaurante_id === operacao && compra.itens.some((item) =>
+      item.insumo_id === insumo.id && !item.ignorar &&
+      chaveConversao(compra, { ...item, unidadeComercial: undefined }) === chaveLegada)) : undefined;
+  const mesmaUnidade = anterior?.itens.some((item) =>
+    item.insumo_id === insumo?.id && !item.ignorar && chaveConversao(anterior, item) === chave);
+  const salvo = exato ?? (mesmaUnidade ? legado : undefined);
+  const embalagem = extrairEmbalagem(linha.nome, linha.unidadeComercial || linha.unidade);
+  const declarado = extrairEmbalagem(linha.nome, "");
+  const medidaComercial = ["KG", "G", "L", "ML"].includes(normalizar(linha.unidadeComercial ?? ""));
+  const temConteudoDeclarado = medidaComercial || !declarado.conversaoPendente;
+  if (salvo && insumo) {
     try {
+      const conteudo = converterConteudo(salvo.conteudo, salvo.unidade, insumo.unidade);
+      const atual = temConteudoDeclarado
+        ? converterConteudo(embalagem.conteudo, embalagem.unidade, insumo.unidade)
+        : conteudo;
       return {
         ...linha,
-        conteudo: converterConteudo(
-          salvo.conteudo,
-          salvo.unidade,
-          insumo!.unidade,
-        ),
-        unidade: insumo!.unidade,
-        insumo_id: insumo!.id,
-        conversaoPendente: false,
+        conteudo: atual,
+        unidade: insumo.unidade,
+        insumo_id: insumo.id,
+        conversaoPendente: !proximos(atual, conteudo),
       };
     } catch {
       return {
         ...linha,
-        conteudo: salvo.conteudo,
-        unidade: insumo!.unidade,
-        insumo_id: insumo!.id,
+        conteudo: embalagem.conteudo,
+        unidade: insumo.unidade,
+        insumo_id: insumo.id,
         conversaoPendente: true,
       };
     }
   }
-  const embalagem = extrairEmbalagem(
-    linha.nome,
-    linha.unidadeComercial || linha.unidade,
-  );
-  const id = sugerirInsumo(db, operacao, linha.nome);
-  const destino = db.insumos.find((i) => i.id === id);
+  const id = insumo?.id ?? sugerirInsumo(db, operacao, linha.nome);
+  const destino = insumo ?? db.insumos.find((i) => i.id === id);
   if (destino) {
     try {
       return {
@@ -379,6 +411,7 @@ export function prepararLinha(
         ),
         unidade: destino.unidade,
         insumo_id: id,
+        conversaoPendente: embalagem.conversaoPendente || Boolean(legado && !mesmaUnidade && !temConteudoDeclarado),
       };
     } catch {
       return {
@@ -392,14 +425,91 @@ export function prepararLinha(
   }
   return { ...linha, ...embalagem, insumo_id: id };
 }
-/** Normalizes fractional cents without rounding the commercial unit price. */
-function snapshotCusto(linha: Compra["itens"][number]) {
-  const centavos = new Decimal(linha.valorUnitario).times(linha.quantidade).times(100);
-  const escala = new Decimal(10).pow(centavos.decimalPlaces());
+function proximos(a: number, b: number) {
+  return Math.abs(a - b) <= Math.max(Math.abs(a), Math.abs(b)) * Number.EPSILON * 8;
+}
+
+export function referenciaDaLinha(linha: Compra["itens"][number]) {
   return {
-    preco: centavos.times(escala).toNumber(),
-    quantidade: new Decimal(linha.quantidade).times(linha.conteudo ?? 1).times(escala).toNumber(),
+    quantidade: new Decimal(linha.quantidade).times(linha.conteudo ?? 1).toNumber(),
+    preco: new Decimal(linha.valorUnitario).times(linha.quantidade).times(100).round().toNumber(),
   };
+}
+
+export function compraDeReferencia(db: Database, insumo: Insumo, mes: string) {
+  if (insumo.precoPendente) return undefined;
+  const competencia = Object.keys(insumo.historicoPrecos ?? {}).filter((m) => m <= mes).sort().at(-1);
+  if (!competencia) return undefined;
+  for (const compra of [...(db.compras ?? [])].reverse()) {
+    if (compra.restaurante_id !== insumo.restaurante_id || !compra.data.startsWith(competencia + "-")) continue;
+    const linha = compra.itens.findLast((l) => l.insumo_id === insumo.id && !l.ignorar);
+    if (!linha || linha.unidade !== insumo.unidade) continue;
+    const preco = new Decimal(linha.valorUnitario).times(linha.quantidade).times(100);
+    const escala = new Decimal(10).pow(preco.decimalPlaces());
+    const legado = { preco: preco.times(escala).toNumber(), quantidade: referenciaDaLinha(linha).quantidade * escala.toNumber() };
+    const corresponde = (ref: { preco: number; quantidade: number }) =>
+      ref.preco === insumo.preco && proximos(ref.quantidade, insumo.quantidade);
+    if (corresponde(legado)) return { compra, linha };
+    try {
+      if (corresponde(snapshotCusto(linha))) return { compra, linha };
+    } catch {
+      // O histórico antigo pode conter representações que hoje exigem revisão.
+    }
+  }
+  return undefined;
+}
+
+function unidadesDaEmbalagem(
+  db: Database,
+  mes: string,
+  linha: Compra["itens"][number],
+  anterior?: Insumo,
+) {
+  if (linha.unidade === "un") return undefined;
+  const explicitas = linha.unidadesPorEmbalagem ??
+    Number(linha.nome.match(/\b(\d+)\s*(?:FATIAS?|F|UN(?:IDADES?)?|PE[ÇC]AS?)\b/i)?.[1]);
+  if (Number.isSafeInteger(explicitas) && explicitas > 0) return explicitas;
+  if (!anterior?.unidadesNaCompra) return undefined;
+  const ultima = compraDeReferencia(db, anterior, mes)?.linha;
+  const pacoteAnterior = ultima ? ultima.conteudo ?? 1 : anterior.quantidade;
+  const comercialAnterior = normalizar(ultima?.unidadeComercial ?? "");
+  const comercialAtual = normalizar(linha.unidadeComercial ?? "");
+  try {
+    const conteudo = converterConteudo(linha.conteudo ?? 1, linha.unidade, anterior.unidade);
+    const unidades = anterior.unidadesNaCompra * conteudo / anterior.quantidade;
+    if ((!comercialAnterior || comercialAnterior === comercialAtual) &&
+        proximos(conteudo, pacoteAnterior) && proximos(unidades, Math.round(unidades)))
+      return Math.round(unidades);
+  } catch {
+    // A nova embalagem precisa ter sua contagem confirmada pelo operador.
+  }
+  throw new Error("Informe as unidades ou fatias por embalagem: " + linha.nome);
+}
+
+/** Keep cent values in the supported integer range without using the printed line total for cost. */
+function snapshotCusto(linha: Compra["itens"][number]) {
+  const limite = new Decimal(Number.MAX_SAFE_INTEGER);
+  const pacotes = new Decimal(linha.quantidade);
+  const conteudo = new Decimal(linha.conteudo ?? 1);
+  const unitario = new Decimal(linha.valorUnitario).times(100);
+  const normalizar = (preco: Decimal, numeroPacotes: Decimal) => {
+    const quantidade = numeroPacotes.times(conteudo);
+    const unidades = linha.unidadesPorEmbalagem === undefined || linha.unidade === "un"
+      ? undefined : numeroPacotes.times(linha.unidadesPorEmbalagem);
+    if (!preco.isInteger() || preco.gt(limite) || quantidade.gt(limite) || quantidade.toNumber() <= 0 ||
+        (unidades !== undefined && (!unidades.isInteger() || unidades.gt(limite) || unidades.lte(0)))) return null;
+    return { preco: preco.toNumber(), quantidade: quantidade.toNumber(), unidadesNaCompra: unidades?.toNumber() };
+  };
+  const escala = new Decimal(10).pow(unitario.decimalPlaces());
+  const total = normalizar(unitario.times(pacotes), pacotes);
+  const porEmbalagem = total ?? normalizar(unitario.times(escala), escala);
+  if (porEmbalagem) return porEmbalagem;
+  if (linha.unidadesPorEmbalagem === undefined && unitario.gt(0)) {
+    const preco = Decimal.min(limite, limite.times(unitario).div(conteudo)).floor();
+    const ajustado = normalizar(preco, preco.div(unitario));
+    if (ajustado) return ajustado;
+  }
+  throw new Error("O preço ou a quantidade ultrapassa a precisão suportada: " + linha.nome);
 }
 
 /** Fiscal amounts are informational and never determine ingredient prices. */

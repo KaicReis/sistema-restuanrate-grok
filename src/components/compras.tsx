@@ -574,6 +574,17 @@ export function Compras() {
                           }
                         />
                       </label>
+                      {line.unidade !== "un" && (
+                        <label className="field">
+                          Unidades ou fatias por embalagem
+                          <NumeroCompra
+                            optional
+                            positive
+                            value={line.unidadesPorEmbalagem}
+                            onChange={(unidadesPorEmbalagem) => patch({ unidadesPorEmbalagem })}
+                          />
+                        </label>
+                      )}
                     </div>
                     <p>
                       {formatarBR(line.quantidade)} {line.unidadeComercial} ×{" "}

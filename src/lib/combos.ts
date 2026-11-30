@@ -1,6 +1,6 @@
 import Decimal from "decimal.js";
 import { dnaParaPrecificacao } from "./base-precificacao";
-import { calcularMargens, calcularPrecoDNA, custoUnidadeUso, entradaPreco, insumoDeEmbalagem } from "./dna";
+import { calcularMargens, calcularPrecoDNA, custoUnidadeUso, entradaPreco, escopoCanal, insumoDeEmbalagem } from "./dna";
 import type { Canal, Database, Registro } from "./types";
 import { dnaComRateio, insumosMes } from "./v2";
 
@@ -14,7 +14,7 @@ export interface Combo extends Registro {
 }
 
 export function cotarCombo(db: Database, combo: Combo, canal: Canal) {
-  if (canal.restaurante_id !== combo.restaurante_id || canal.nome !== combo.canal)
+  if (canal.restaurante_id !== combo.restaurante_id || escopoCanal(canal) !== combo.canal)
     throw new Error("Canal do combo indisponível no mês.");
   const dna = dnaParaPrecificacao(db, dnaComRateio(db, combo.restaurante_id, canal.competencia));
   const insumos = insumosMes(db, canal.competencia);

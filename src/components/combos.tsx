@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { cotarCombo, type Combo } from "@/lib/combos";
-import { dinheiro, insumoDeEmbalagem, paraCentavos, percentual, unidadesFicha } from "@/lib/dna";
+import { dinheiro, escopoCanal, insumoDeEmbalagem, paraCentavos, percentual, unidadesFicha } from "@/lib/dna";
 import { insumoArquivado } from "@/lib/insumos";
 import { insumosMes } from "@/lib/v2";
 import { useSistema } from "./context";
@@ -25,7 +25,7 @@ export function Combos() {
       {combos.length === 0 && <Empty title="Nenhum combo cadastrado" description="Junte produtos da operação e compare o preço com a margem para o canal escolhido." />}
       <div className="preparos-grid">
         {combos.map((combo) => {
-          const canal = canais.find((c) => c.nome === combo.canal);
+          const canal = canais.find((c) => escopoCanal(c) === combo.canal);
           let cotacao;
           let aviso;
           try {
@@ -40,7 +40,7 @@ export function Combos() {
               <div className="preparo-card-heading">
                 <div>
                   <h2>{combo.nome}</h2>
-                  <span className="preparo-status is-ready">{combo.canal}</span>
+                  <span className="preparo-status is-ready">{canal?.nome ?? combo.canal}</span>
                 </div>
               </div>
               <p>{combo.itens.map((item) => `${item.quantidade}× ${produtos.find((p) => p.id === item.produto_id)?.nome ?? "Produto indisponível"}`).join(" · ")}</p>
@@ -67,7 +67,7 @@ export function Combos() {
           combo={editor === "novo" ? undefined : editor}
           fechar={() => setEditor(null)}
           produtos={produtos}
-          canais={Array.from(new Set(canais.map((c) => c.nome)))}
+          canais={Array.from(new Map(canais.map((c) => [escopoCanal(c), c.nome])), ([id, nome]) => ({ id, nome }))}
           gravar={(combo) => {
             if (atualizar((draft) => {
               draft.combos = [...(draft.combos ?? []).filter((c) => c.id !== combo.id), combo];
@@ -88,7 +88,7 @@ export function Combos() {
 function ComboEditor({ combo, produtos, canais, gravar, fechar, excluir }: {
   combo?: Combo;
   produtos: { id: string; nome: string }[];
-  canais: string[];
+  canais: { id: string; nome: string }[];
   gravar: (combo: Combo) => void;
   fechar: () => void;
   excluir: () => void;
@@ -140,10 +140,10 @@ function ComboEditor({ combo, produtos, canais, gravar, fechar, excluir }: {
         <div className="form-grid">
           <Field label="Nome do combo"><input name="nome" required maxLength={120} defaultValue={combo?.nome} /></Field>
           <Field label="Canal">
-            <select name="canal" required defaultValue={combo?.canal ?? canais[0] ?? ""}>
+            <select name="canal" required defaultValue={combo?.canal ?? canais[0]?.id ?? ""}>
               <option value="">Selecione um canal</option>
-              {combo && !canais.includes(combo.canal) && <option>{combo.canal}</option>}
-              {canais.map((canal) => <option key={canal}>{canal}</option>)}
+              {combo && !canais.some(({ id }) => id === combo.canal) && <option>{combo.canal}</option>}
+              {canais.map(({ id, nome }) => <option key={id} value={id}>{nome}</option>)}
             </select>
           </Field>
           <Field label="Preço de venda (R$)"><Numeric moeda name="preco" min={0} defaultValue={combo?.preco === undefined ? "" : combo.preco / 100} /></Field>

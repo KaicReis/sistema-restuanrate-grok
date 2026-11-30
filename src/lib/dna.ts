@@ -215,6 +215,13 @@ export function taxaCanal(canal: Canal) {
 export function insumoDeEmbalagem(insumo: Insumo) {
   return insumo.categoria === "embalagem" || /embalagem/i.test(insumo.nome);
 }
+export function escopoCanal(canal: Pick<Canal, "nome" | "escopo">) {
+  return canal.escopo ?? canal.nome;
+}
+export function fichaNoCanal(produto: Produto, canal: Pick<Canal, "nome" | "escopo">): Produto {
+  const escopo = escopoCanal(canal);
+  return { ...produto, itens: produto.itens.filter((item) => !item.canal || item.canal === escopo) };
+}
 export function entradaPreco(
   dna: DNA,
   canal: Canal,
@@ -230,23 +237,16 @@ export function entradaPreco(
     throw new Error(
       "DNA, canal e produto devem pertencer ao mesmo restaurante e competência.",
     );
+  const ficha = fichaNoCanal(produto, canal);
   return {
     faturamentoReferencia: dna.faturamento,
     custosFixosOperacionais: fixosOperacionais(dna),
     variaveis: taxaCanal(canal),
     impostos: dna.imposto / 100,
     margem: dna.margem / 100,
-    cmvIngredientes: calcularCMVDecimal(
-      {
-        ...produto,
-        itens: produto.itens.filter((i) => !i.canal || i.canal === canal.nome),
-      },
-      insumos,
-      receitas,
-    ),
-    embalagem: produto.itens.some(
+    cmvIngredientes: calcularCMVDecimal(ficha, insumos, receitas),
+    embalagem: ficha.itens.some(
       (item) =>
-        (!item.canal || item.canal === canal.nome) &&
         insumos.some(
           (i) =>
             i.id === item.insumo_id &&

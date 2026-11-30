@@ -40,15 +40,22 @@ describe("capital de giro", () => {
     ).toBeNull();
     expect(calcularCapital({ ...base, fornecedores: 0 }).pmp).toBe(0);
   });
-  it("recusa mix incompleto, compras zero e valores não finitos", () => {
+  it("recusa mix incompleto e valores não finitos", () => {
     expect(
       calcularCapital({
         ...base,
         pagamentos: [{ nome: "PIX", percentual: 50, dias: 0 }],
       }).necessario,
     ).toBeNull();
-    expect(calcularCapital({ ...base, compras: 0 }).necessario).toBeNull();
     expect(calcularCapital({ ...base, reserva: NaN }).necessario).toBeNull();
+  });
+  it("calcula sem faturamento e aceita compras zero com o estoque informado em dias", () => {
+    const r = calcularCapital({ ...base, faturamento: undefined, compras: 0 });
+    expect(r.pme).toBe(20);
+    expect(r.necessario).toBe(2000000);
+    expect(calcularCapital({
+      ...base, compras: 0, estoqueDias: undefined, estoqueReais: 2000000,
+    }).necessario).toBeNull();
   });
   it("mantém reserva quando ciclo é negativo", () => {
     expect(calcularCapital({ ...base, fornecedores: 90 }).necessario).toBe(

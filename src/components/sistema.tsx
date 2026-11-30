@@ -1,5 +1,5 @@
 "use client";
-import { CloudIndicator, useCloud } from "./cloud";
+import { CloudIndicator, eventoDadosNuvem, useCloud } from "./cloud";
 import { CapitalGiro } from "./capital";
 import { Dre, PontoEquilibrio } from "./financeiro";
 import { FluxoCaixa } from "./fluxo-caixa";
@@ -43,6 +43,7 @@ import { Vila } from "./vila";
 import { Relatorios } from "./relatorios";
 import { FaturamentoMatriz } from "./faturamento-matriz";
 import { dnaComRateio } from "@/lib/v2";
+import { escopoCanal } from "@/lib/dna";
 import { Insumos, Fichas, Receitas } from "./producao";
 import { Combos } from "./combos";
 import { Precos } from "./precos";
@@ -84,7 +85,17 @@ const descriptions: Record<Page, string> = {
 const financeiro = ["relatorios", "dre", "equilibrio", "fluxo-caixa", "capital"] as const;
 const paginasConsolidado: readonly string[] = ["visao", ...financeiro, "restaurantes"];
 const paginasConsulta = new Set<Page>(["visao", "relatorios", "dre", "equilibrio", "fluxo-caixa", "capital"]);
+// Estes editores inicializam os campos a partir dos dados carregados.
+const paginasComCamposLocais = new Set<Page>(["dna", "capital", "precos"]);
 const ordemOperacoes = ["a-vila", "bora", "nativos", "bar"];
+type Selecao = { id: string; mes: string; page: Page };
+
+function manterSelecao(selecao: Selecao, db: Database): Selecao {
+  if (db.restaurantes.some((r) => r.id === selecao.id)) return selecao;
+  const id = db.restaurantes[0].id;
+  return { ...selecao, id, page: paginasConsulta.has(selecao.page) ? selecao.page : "visao" };
+}
+
 function preparar(db: Database, id: string, mes: string) {
   if (!db.dnas.some((d) => d.restaurante_id === id && d.competencia === mes))
     db.dnas.push(novoDNA(id, mes));
@@ -96,7 +107,7 @@ function preparar(db: Database, id: string, mes: string) {
   if (id !== "a-vila") {
     const salao = db.canais.find(
       (c) =>
-        c.restaurante_id === id && c.competencia === mes && c.nome === "Salão",
+        c.restaurante_id === id && c.competencia === mes && escopoCanal(c) === "Salão",
     );
     if (salao && mes >= "2026-11")
       for (const p of db.produtos.filter(
@@ -122,30 +133,37 @@ export default function Sistema() {
   const cloud = useCloud();
   const [filtro, setFiltro] = useState("todos");
   const [backupMenu, setBackupMenu] = useState(false);
+  const [selecao, setSelecao] = useState<Selecao>(() => ({ id: "", mes: competenciaAtual(), page: "visao" }));
+  const { id, mes, page } = selecao;
   const [db, setDb] = useState<Database | null>(null),
-    [id, setId] = useState(""),
-    [mes, setMes] = useState(competenciaAtual),
-    [page, setPage] = useState<Page>("visao"),
     [menu, setMenu] = useState(false),
     [message, setMessage] = useState(""),
     [erro, setErro] = useState(""),
     [backup, setBackup] = useState<Database | null>(null),
     [help, setHelp] = useState(false),
-    [revisao, setRevisao] = useState(0);
+    [revisao, setRevisao] = useState(0),
+    [revisaoNuvem, setRevisaoNuvem] = useState(0);
   const input = useRef<HTMLInputElement>(null);
   const abrirMenu = useRef<HTMLButtonElement>(null);
   const fecharMenu = useRef<HTMLButtonElement>(null);
   const atual = useRef<Database | null>(null);
   useEffect(() => {
-    try {
-      const data = repositorio.carregar(),
-        first = data.restaurantes[0].id;
+    function carregar(data: Database) {
       atual.current = data;
       setDb(data);
-      setId(first);
+      setSelecao((anterior) => manterSelecao(anterior, data));
+    }
+    function receberDados(evento: Event) {
+      carregar((evento as CustomEvent<Database>).detail);
+      setRevisaoNuvem((anterior) => anterior + 1);
+    }
+    try {
+      carregar(repositorio.carregar());
     } catch (e) {
       setErro((e as Error).message);
     }
+    window.addEventListener(eventoDadosNuvem, receberDados);
+    return () => window.removeEventListener(eventoDadosNuvem, receberDados);
   }, []);
   useEffect(() => {
     if (!message) return;
@@ -202,9 +220,7 @@ export default function Sistema() {
       (next === "a-vila" || id === "a-vila") &&
       !paginasConsolidado.includes(page);
     if (!mudarParaVisao && !paginasConsulta.has(page) && !prepararEdicao(next, month)) return;
-    setId(next);
-    setMes(month);
-    if (mudarParaVisao) setPage("visao");
+    setSelecao({ id: next, mes: month, page: mudarParaVisao ? "visao" : page });
   }
   function prepararEdicao(operacao: string, month: string) {
     if (!atual.current) return false;
@@ -244,15 +260,14 @@ export default function Sistema() {
   function confirmarImportacao() {
     if (!backup) return;
     try {
-      const data = preparar(
-        mesclarDados(atual.current ?? backup, backup),
-        backup.restaurantes[0].id,
-        mes,
-      );
-      repositorio.importar(JSON.stringify(data));
+      const mesclado = mesclarDados(atual.current ?? backup, backup);
+      const proximaSelecao = manterSelecao(selecao, mesclado);
+      const preparado = paginasConsulta.has(proximaSelecao.page)
+        ? mesclado : preparar(mesclado, proximaSelecao.id, proximaSelecao.mes);
+      const data = repositorio.importar(JSON.stringify(preparado));
       atual.current = data;
       setDb(data);
-      setId(data.restaurantes[0].id);
+      setSelecao(manterSelecao(proximaSelecao, data));
       setErro("");
       setRevisao((r) => r + 1);
       setBackup(null);
@@ -313,7 +328,7 @@ export default function Sistema() {
       return;
     if (!paginasConsulta.has(p) && !prepararEdicao(id, mes)) return;
     setFiltro(filter);
-    setPage(p);
+    setSelecao((anterior) => ({ ...anterior, page: p }));
     setMenu(false);
     if (menu) {
       requestAnimationFrame(() => {
@@ -497,7 +512,7 @@ export default function Sistema() {
                 <h1>{titulo}</h1>
                 <p>{descriptions[page]}</p>
               </div>
-              <div className="month-select" role="group" aria-label="Período">
+              <div className="month-select" role="group" aria-label="Período" data-navegacao-periodo>
                 <span><CalendarDays size={16} aria-hidden="true" /> Período</span>
                 <div className="month-controls">
                   <button
@@ -555,7 +570,7 @@ export default function Sistema() {
               </div>
             </div>
             <div
-              key={`${id}:${mes}:${page}:${filtro}:${revisao}`}
+              key={`${id}:${mes}:${page}:${filtro}:${revisao}:${paginasComCamposLocais.has(page) ? revisaoNuvem : 0}`}
               className="page-content"
             >
               {page === "visao" && <FaturamentoMatriz setor={restaurante.id} />}

@@ -12,6 +12,7 @@ import {
   calcularPrecoDNA,
   dinheiro,
   entradaPreco,
+  escopoCanal,
   paraCentavos,
   percentual,
 } from "@/lib/dna";
@@ -31,7 +32,7 @@ export function Precos() {
           (c) =>
             c.restaurante_id === restaurante.id &&
             c.competencia === mes &&
-            c.nome === "Salão",
+            escopoCanal(c) === "Salão",
         )?.id ?? "todos",
     ),
     [search, setSearch] = useState(""),
@@ -42,9 +43,11 @@ export function Precos() {
     canais = db.canais.filter(
       (c) => c.restaurante_id === restaurante.id && c.competencia === mes,
     ),
+    selecionado = canais.some((canal) => canal.id === canalId) ? canalId : "todos",
+    canaisVisiveis = canais.filter((canal) => selecionado === "todos" || canal.id === selecionado),
     fichas = produtos.map((produto) => ({
       produto,
-      pendente: preparoPendente(db, mes, produto),
+      pendente: canaisVisiveis.every((canal) => preparoPendente(db, mes, produto, false, canal)),
     })),
     pendentes = fichas.filter((ficha) => ficha.pendente).length,
     totais = {
@@ -57,10 +60,7 @@ export function Precos() {
       ({ produto, pendente }) =>
         produto.nome.toLocaleLowerCase("pt-BR").includes(busca) &&
         (status === "todos" || pendente === (status === "pendentes")),
-    ),
-    selecionado = canais.some((canal) => canal.id === canalId)
-      ? canalId
-      : "todos";
+    );
   return (
     <div className="pricing-workspace">
       <BasePrecificacao />
@@ -158,13 +158,9 @@ export function Precos() {
                 </div>
               ) : (
                 <div className="pricing-grid">
-                  {canais
-                    .filter(
-                      (c) => selecionado === "todos" || c.id === selecionado,
-                    )
-                    .map((c) => (
-                      <PrecoCard key={c.id} produto={p} canal={c} />
-                    ))}
+                  {canaisVisiveis.map((c) => (
+                    <PrecoCard key={c.id} produto={p} canal={c} />
+                  ))}
                 </div>
               )}
             </section>
@@ -198,15 +194,10 @@ export function Precos() {
 function PrecoCard({ produto, canal }: { produto: Produto; canal: Canal }) {
   const { db, dna, atualizar, restaurante } = useSistema();
   const registro = db.precos.find(
-      (p) => p.produto_id === produto.id && p.canal_id === canal.id,
-    ),
-    [valor, setValor] = useState(
-      registro
-        ? (registro.valor / 100).toFixed(2).replace(".", ",")
-        : produto.precoCardapio && canal.nome === "Salão"
-          ? (produto.precoCardapio / 100).toFixed(2).replace(".", ",")
-          : "",
-    );
+    (p) => p.produto_id === produto.id && p.canal_id === canal.id,
+  );
+  const precoAtual = registro?.valor ?? (escopoCanal(canal) === "Salão" ? produto.precoCardapio || null : null);
+  const [valor, setValor] = useState(() => precoAtual === null ? "" : (precoAtual / 100).toFixed(2).replace(".", ","));
   let entrada;
   try {
     entrada = entradaPreco(
@@ -226,11 +217,9 @@ function PrecoCard({ produto, canal }: { produto: Produto; canal: Canal }) {
       </div>
     );
   }
+  const precoDigitado = /^\d+(?:[,.]\d+)?$/.test(valor) ? paraCentavos(valor) : null;
   const result = calcularPrecoDNA(entrada),
-    margens =
-      valor && /^\d+(?:[,.]\d+)?$/.test(valor)
-        ? calcularMargens(entrada, paraCentavos(valor))
-        : null,
+    margens = precoDigitado === null ? null : calcularMargens(entrada, precoDigitado),
     abaixo = registro && result.viavel && registro.valor < result.precoMinimo;
   function save(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -252,6 +241,7 @@ function PrecoCard({ produto, canal }: { produto: Produto; canal: Canal }) {
   return (
     <div
       className={`price-card ${!result.viavel || abaixo ? "price-danger" : ""}`}
+      data-dirty={precoDigitado !== precoAtual}
     >
       <div className="price-channel">
         <h3>{canal.nome}</h3>

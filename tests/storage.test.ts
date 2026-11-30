@@ -26,6 +26,21 @@ describe("repositório local e backups", () => {
     repositorio.salvar(db);
     expect(repositorio.importar(repositorio.exportar())).toEqual(db);
   });
+  it("grava um documento recebido da nuvem sem publicar outro evento de gravação", () => {
+    const evento = vi.fn();
+    vi.stubGlobal("window", { dispatchEvent: evento });
+    try {
+      const db = criarBase();
+      repositorio.salvar(db, { sincronizar: false });
+      expect(repositorio.carregar()).toEqual(db);
+      expect(evento).not.toHaveBeenCalled();
+
+      repositorio.salvar(db);
+      expect(evento).toHaveBeenCalledWith(expect.objectContaining({ type: "vila-save" }));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
   it("um backup inválido não substitui os dados atuais", () => {
     const db = criarBase();
     repositorio.salvar(db);
