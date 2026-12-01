@@ -1,4 +1,5 @@
 import { colecoesImportaveis, identidadeRegistro, type ColecaoImportavel } from "./identidade-colecoes";
+import { chaveFiscal } from "./purchases";
 import type { Database } from "./types";
 
 type Registro = Record<string, unknown>;
@@ -14,8 +15,8 @@ function iguais(a: unknown, b: unknown): boolean {
   if (Array.isArray(a) && Array.isArray(b))
     return a.length === b.length && a.every((valor, i) => iguais(valor, b[i]));
   if (!objeto(a) || !objeto(b)) return false;
-  const chaves = Object.keys(a);
-  return chaves.length === Object.keys(b).length &&
+  const chaves = Object.keys(a).filter((chave) => a[chave] !== undefined);
+  return chaves.length === Object.keys(b).filter((chave) => b[chave] !== undefined).length &&
     chaves.every((chave) => Object.hasOwn(b, chave) && iguais(a[chave], b[chave]));
 }
 
@@ -35,7 +36,27 @@ function indexar(colecao: ColecaoImportavel, registros?: Registro[]) {
   return indice;
 }
 
+function mesmaNotaAdicionadaEmDuasCopias(base: Database, local: Database, remoto: Database) {
+  const idsDaBase = new Set(base.compras?.map(({ id }) => id));
+  const locaisPorChave = new Map<string, Set<string>>();
+  for (const compra of local.compras ?? []) {
+    if (idsDaBase.has(compra.id)) continue;
+    const chave = chaveFiscal(compra);
+    if (!chave) continue;
+    const ids = locaisPorChave.get(chave) ?? new Set<string>();
+    ids.add(compra.id);
+    locaisPorChave.set(chave, ids);
+  }
+  return (remoto.compras ?? []).some((compra) => {
+    if (idsDaBase.has(compra.id)) return false;
+    const chave = chaveFiscal(compra);
+    const ids = chave ? locaisPorChave.get(chave) : undefined;
+    return ids !== undefined && (ids.size > 1 || !ids.has(compra.id));
+  });
+}
+
 export function conciliarDados(base: Database, local: Database, remoto: Database): Database | null {
+  if (mesmaNotaAdicionadaEmDuasCopias(base, local, remoto)) return null;
   const [anterior, minhaCopia, nuvem] = [base, local, remoto] as unknown as Registro[];
   const resultado = Object.create(null) as Registro;
   for (const campo of new Set([...Object.keys(anterior), ...Object.keys(minhaCopia), ...Object.keys(nuvem)])) {

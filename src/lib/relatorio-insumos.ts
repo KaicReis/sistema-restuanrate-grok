@@ -22,15 +22,17 @@ export function normalizarPrecoInsumo(preco: PrecoInsumo) {
 
 export function historicoInsumo(insumo: Insumo, mes: string) {
   const snapshots = Object.entries(insumo.historicoPrecos ?? {});
-  const historico = snapshots
+  const ateMes = snapshots
     .filter(([competencia]) => competencia !== "0000-01" && competencia <= mes)
-    .sort(([a], [b]) => b.localeCompare(a))
-    .flatMap(([competencia, preco]) => {
-      const base = normalizarPrecoInsumo(preco);
-      return base ? [{ competencia, ...base }] : [];
-    });
-  const atual = historico[0] ?? null;
-  const anterior = historico[1] ?? null;
+    .sort(([a], [b]) => b.localeCompare(a));
+  const historico = ateMes.flatMap(([competencia, preco]) => {
+    const base = normalizarPrecoInsumo(preco);
+    return base ? [{ competencia, ...base }] : [];
+  });
+  const competenciaMaisRecente = ateMes[0]?.[0];
+  const ultimoConfirmado = historico[0] ?? null;
+  const atual = ultimoConfirmado?.competencia === competenciaMaisRecente ? ultimoConfirmado : null;
+  const anterior = historico[atual ? 1 : 0] ?? null;
   const variacao = atual && anterior && atual.unidade === anterior.unidade && anterior.valor > 0
     ? (atual.valor - anterior.valor) / anterior.valor
     : null;
@@ -40,6 +42,7 @@ export function historicoInsumo(insumo: Insumo, mes: string) {
     historico,
     atual,
     anterior,
+    competenciaPendente: atual ? null : competenciaMaisRecente ?? null,
     variacao,
     referencia: legado ? normalizarPrecoInsumo(legado) : null,
   };

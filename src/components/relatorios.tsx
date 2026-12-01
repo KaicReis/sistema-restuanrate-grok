@@ -49,29 +49,41 @@ function dataMes(mes: string) {
 function valor(valor: number | null) {
   return valor === null ? "—" : dinheiro(valor);
 }
+function contextoReceita(linha: Linha) {
+  const fonte = linha.fonteReceita === "anotai" ? "Anotaí" : linha.fonteReceita === "dre" ? "DRE" : "";
+  const { coberturaSalao, periodoAte } = linha.receitaAnotai ?? {};
+  const cobertura = [
+    linha.receitaParcial ? "Receita parcial" : linha.receitaAnotai ? "Cobertura integral" : "",
+    periodoAte ? `Até ${periodoAte.split("-").reverse().join("/")}` : "",
+    coberturaSalao === "ausente" ? "Sem cobertura do salão"
+      : coberturaSalao === "parcial" ? "Salão com cobertura parcial" : "",
+  ].filter(Boolean).join(" · ");
+  return { fonte, cobertura };
+}
 function exportar(relatorio: Relatorio, setor: string) {
   const linhas: (string | number)[][] = [
-    ["Seção", "Competência", "Setor", "Indicador", "Valor (R$)", "Quantidade"],
+    ["Seção", "Competência", "Setor", "Indicador", "Valor (R$)", "Quantidade", "Fonte da receita", "Cobertura da receita"],
   ];
   const moeda = (numero: number | null) => numero === null ? "" : valorCsv.format(numero / 100);
   for (const mes of relatorio.serie) {
-    for (const [indicador, numero] of [
+    const { fonte, cobertura } = contextoReceita(mes);
+    for (const [indicador, numero, fonteReceita, coberturaReceita] of [
       [indicadores.fixos.nome, mes.fixos],
       [indicadores.compras.nome, mes.compras],
-      ["Receita após abatimentos", mes.receita],
+      [mes.fonteReceita === "anotai" ? "Receita registrada no Anotaí" : "Receita após abatimentos", mes.receita, fonte, cobertura],
       ["CMV realizado", mes.cmv],
       [indicadores.resultado.nome, mes.resultado],
     ] as const) {
-      linhas.push(["Evolução", mes.mes, setor, indicador, moeda(numero), ""]);
+      linhas.push(["Evolução", mes.mes, setor, indicador, moeda(numero), "", fonteReceita ?? "", coberturaReceita ?? ""]);
     }
   }
   for (const item of relatorio.categorias)
-    linhas.push(["Categorias de fixos", relatorio.atual.mes, setor, item.nome, moeda(item.valor), ""]);
+    linhas.push(["Categorias de fixos", relatorio.atual.mes, setor, item.nome, moeda(item.valor), "", "", ""]);
   for (const item of relatorio.fornecedores)
-    linhas.push(["Compras por fornecedor", relatorio.atual.mes, setor, item.nome, moeda(item.valor), item.quantidade]);
+    linhas.push(["Compras por fornecedor", relatorio.atual.mes, setor, item.nome, moeda(item.valor), item.quantidade, "", ""]);
   for (const item of relatorio.setores) {
     for (const chave of Object.keys(indicadores) as Indicador[]) {
-      linhas.push(["Comparação por setor", relatorio.atual.mes, item.nome, indicadores[chave].nome, moeda(item[chave]), ""]);
+      linhas.push(["Comparação por setor", relatorio.atual.mes, item.nome, indicadores[chave].nome, moeda(item[chave]), "", "", ""]);
     }
   }
   const csv = linhas.map((linha) => linha.map((celula) => {
@@ -156,13 +168,21 @@ function Evolucao({ serie, atual }: { serie: Linha[]; atual: string }) {
           <table className="report-table">
             <thead><tr><th scope="col">Mês</th><th scope="col">Fixos</th><th scope="col">Compras</th><th scope="col">Receita</th><th scope="col">CMV</th><th scope="col">Resultado DRE</th></tr></thead>
             <tbody>
-              {serie.map((linha) => (
-                <tr key={linha.mes}>
-                  <th scope="row">{mesCurto.format(dataMes(linha.mes))}</th>
-                  <td>{valor(linha.fixos)}</td><td>{valor(linha.compras)}</td>
-                  <td>{valor(linha.receita)}</td><td>{valor(linha.cmv)}</td><td>{valor(linha.resultado)}</td>
-                </tr>
-              ))}
+              {serie.map((linha) => {
+                const { fonte, cobertura } = contextoReceita(linha);
+                return (
+                  <tr key={linha.mes}>
+                    <th scope="row">{mesCurto.format(dataMes(linha.mes))}</th>
+                    <td>{valor(linha.fixos)}</td><td>{valor(linha.compras)}</td>
+                    <td>
+                      {valor(linha.receita)}
+                      {fonte && <><br /><small className="muted">{fonte}</small></>}
+                      {cobertura && <><br /><small className="muted">{cobertura}</small></>}
+                    </td>
+                    <td>{valor(linha.cmv)}</td><td>{valor(linha.resultado)}</td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -270,7 +290,9 @@ export function Relatorios() {
       {atual.resultado === null && (
         <div className="notice warning report-notice">
           <CircleAlert size={18} aria-hidden="true" />
-          <span>O resultado operacional depende do preenchimento do DRE e dos custos realizados de cada setor.</span>
+          <span>{atual.receitaParcial
+            ? "A receita disponível tem cobertura parcial. O resultado operacional depende da receita completa e dos custos realizados."
+            : "O resultado operacional depende do preenchimento do DRE e dos custos realizados de cada setor."}</span>
           <button type="button" className="text-button" onClick={() => {
             if (setor !== restaurante.id) selecionar(setor, mes);
             ir("dre");

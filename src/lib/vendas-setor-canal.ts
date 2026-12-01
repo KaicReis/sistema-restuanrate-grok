@@ -1,7 +1,10 @@
 import { z } from "zod";
-import type { Produto, Restaurante } from "./types";
+import type { Database, Produto, Restaurante } from "./types";
 import { classificadorProdutoSetor } from "./classificar-produto-setor";
-import { pedidosRealizadosNoCanal, vendaAnotaiMensalSchema, type VendaAnotaiMensal } from "./vendas-anotai";
+import {
+  faturamentoAnotai, inicioSalaoAnotai, pedidosRealizadosNoCanal,
+  vendaAnotaiMensalSchema, type TotaisAnotai, type VendaAnotaiMensal,
+} from "./vendas-anotai";
 
 const canais = ["delivery", "retirada", "salao"] as const;
 const canalSchema = z.enum(canais);
@@ -18,6 +21,7 @@ const linhaSchema = z.strictObject({
 export const vendaSetorCanalMensalSchema = z.strictObject({
   competencia: z.string().regex(/^(?!0000)\d{4}-(0[1-9]|1[0-2])$/),
   periodoAte: dataSchema.optional(),
+  desatualizada: z.boolean().optional(),
   linhas: z.array(linhaSchema),
 }).refine(
   (venda) => !venda.periodoAte || venda.periodoAte.startsWith(venda.competencia + "-"),
@@ -126,12 +130,17 @@ function coluna(nomes: string[], nome: string, arquivo: string) {
   return indice;
 }
 
-function chavePedido(numero: string, data: string, referencia: VendaAnotaiMensal, local: string) {
-  if (!numero) throw new Error(`${local}: informe o número do pedido.`);
+function diaPedido(data: string, local: string) {
   const partes = /^(\d{2})\/(\d{2})\/(\d{4})$/u.exec(data);
   const dia = partes ? `${partes[3]}-${partes[2]}-${partes[1]}` : data;
   if (!dataSchema.safeParse(dia).success)
     throw new Error(`${local}: use uma data válida em DD/MM/AAAA ou AAAA-MM-DD.`);
+  return dia;
+}
+
+function chavePedido(numero: string, data: string, referencia: Pick<VendaAnotaiMensal, "competencia" | "periodoAte">, local: string) {
+  if (!numero) throw new Error(`${local}: informe o número do pedido.`);
+  const dia = diaPedido(data, local);
   if (!dia.startsWith(referencia.competencia + "-") || (referencia.periodoAte && dia > referencia.periodoAte))
     throw new Error(`${local}: o pedido está fora do período importado no Anotaí.`);
   return JSON.stringify([numero, dia]);
@@ -158,6 +167,124 @@ function modalidade(valor: string, local: string): CanalVenda {
   return resultado.data;
 }
 
+type PedidoParaSomar = { dia: string; canal: CanalVenda; subtotal: number; frete?: number };
+
+function totaisVazios(): VendaAnotaiMensal["canais"] {
+  const zero = (): TotaisAnotai => ({ pedidos: 0, subtotal: 0, frete: 0, total: 0 });
+  return { delivery: zero(), retirada: zero(), salao: zero() };
+}
+
+function somarPedido(totais: VendaAnotaiMensal["canais"], pedido: PedidoParaSomar) {
+  const canal = totais[pedido.canal];
+  canal.pedidos++;
+  canal.subtotal += pedido.subtotal;
+  canal.frete += pedido.frete ?? 0;
+  canal.total = canal.subtotal + canal.frete;
+}
+
+// Histórico antigo guarda os totais pagos, sem os IDs dos pedidos. Só se
+// reaproveita um prefixo que feche por canal com a contagem e os valores pagos.
+function expiradosContabilizados<T extends PedidoParaSomar>(
+  pedidos: T[],
+  esperado: VendaAnotaiMensal["expiradosPorCanal"],
+  conferirFrete = false,
+): T[] {
+  if (!esperado || canais.every((canal) => esperado[canal].pedidos === 0)) return [];
+  const porData = pedidos.slice().sort((a, b) => a.dia.localeCompare(b.dia));
+  const total = totaisVazios();
+  for (const [i, pedido] of porData.entries()) {
+    somarPedido(total, pedido);
+    if (porData[i + 1]?.dia === pedido.dia) continue;
+    if (canais.every((canal) => total[canal].pedidos === esperado[canal].pedidos &&
+      total[canal].subtotal === esperado[canal].subtotal &&
+      (!conferirFrete || total[canal].frete === esperado[canal].frete))) {
+      return porData.slice(0, i + 1);
+    }
+  }
+  throw new Error("O CSV precisa incluir os pedidos expirados já contabilizados no mês, com seus valores originais.");
+}
+
+export function lerVendasRealizadasAnotai(
+  pedidosCsv: string,
+  competencia: string,
+  mesEncerrado: boolean,
+  anterior?: VendaAnotaiMensal,
+) {
+  const { nomes, registros } = lerCsv(pedidosCsv, "Pedidos");
+  const numero = coluna(nomes, "Número do Pedido", "Pedidos");
+  const data = coluna(nomes, "Data", "Pedidos");
+  const canal = coluna(nomes, "Retirada", "Pedidos");
+  const subtotal = coluna(nomes, "Subtotal (Total - Valor do frete)", "Pedidos");
+  const frete = coluna(nomes, "Valor do frete", "Pedidos");
+  const total = coluna(nomes, "Valor total", "Pedidos");
+  const status = coluna(nomes, "Status", "Pedidos");
+  const finalizados = totaisVazios();
+  const expirados: PedidoParaSomar[] = [];
+  const vistos = new Set<string>();
+  let primeiraDataSalao: string | undefined;
+  let ultimaData = "";
+  let abertos = 0;
+  for (const { numero: linha, campos } of registros) {
+    const local = `Pedidos, linha ${linha}`;
+    const dia = diaPedido(campos[data], local);
+    const chave = chavePedido(campos[numero], dia, { competencia }, local);
+    if (dia > ultimaData) ultimaData = dia;
+    const situacao = normalizar(campos[status]);
+    if (situacao === "cancelado" || situacao === "rejeitado") continue;
+    if (situacao !== "finalizado" && situacao !== "pedido online expirado") {
+      abertos++;
+      continue;
+    }
+    if (vistos.has(chave)) throw new Error(`${local}: número e data de pedido repetidos.`);
+    vistos.add(chave);
+    const pedido = {
+      dia, canal: modalidade(campos[canal], local),
+      subtotal: paraCentavos(campos[subtotal], local), frete: paraCentavos(campos[frete], local),
+    };
+    if (pedido.subtotal + pedido.frete !== paraCentavos(campos[total], local))
+      throw new Error(`${local}: subtotal e frete não fecham com o valor total.`);
+    if (situacao === "pedido online expirado") {
+      expirados.push(pedido);
+    } else {
+      somarPedido(finalizados, pedido);
+      if (pedido.canal === "salao" && (!primeiraDataSalao || dia < primeiraDataSalao)) primeiraDataSalao = dia;
+    }
+  }
+  if (!ultimaData) throw new Error("O arquivo de pedidos não contém registros.");
+  if (mesEncerrado && abertos) throw new Error("Ainda há pedidos em aberto. Importe como parcial ou exporte novamente após o fechamento.");
+  if (!mesEncerrado && anterior && (!anterior.periodoAte || ultimaData < anterior.periodoAte))
+    throw new Error("O arquivo parcial tem uma data de corte anterior ao relatório salvo.");
+  const pagos = expiradosContabilizados(expirados, anterior?.expiradosPorCanal, true);
+  const expiradosPorCanal = totaisVazios();
+  pagos.forEach((pedido) => somarPedido(expiradosPorCanal, pedido));
+  const salaoDesde = [anterior?.salaoDesde, primeiraDataSalao].filter(Boolean).sort()[0];
+  const venda = vendaAnotaiMensalSchema.parse({
+    competencia, canais: finalizados, pedidosExportados: registros.length,
+    ...(pagos.length > 0 && { expiradosPorCanal }),
+    ...(salaoDesde && { salaoDesde }),
+    ...(!mesEncerrado && { periodoAte: ultimaData }),
+  });
+  return { venda, abertos, expiradosPendentes: expirados.length - pagos.length };
+}
+
+export function registrarVendasRealizadasAnotai(db: Database, venda: VendaAnotaiMensal) {
+  const anterior = db.vendasAnotai?.find((item) => item.competencia === venda.competencia);
+  const outrasVendas = (db.vendasAnotai ?? []).filter((item) => item.competencia !== venda.competencia);
+  db.vendasAnotai = [...outrasVendas, venda].sort((a, b) => a.competencia.localeCompare(b.competencia));
+  const consolidado = faturamentoAnotai(venda, inicioSalaoAnotai(db.vendasAnotai));
+  const outrosTotais = (db.faturamentosConsolidados ?? []).filter((item) => item.competencia !== venda.competencia);
+  db.faturamentosConsolidados = [...outrosTotais, consolidado].sort((a, b) => a.competencia.localeCompare(b.competencia));
+  const matriz = db.vendasSetorCanal?.find((item) => item.competencia === venda.competencia);
+  if (matriz && !matriz.desatualizada) {
+    const mudou = !anterior || anterior.periodoAte !== venda.periodoAte || canais.some((canal) => {
+      const antes = pedidosRealizadosNoCanal(anterior, canal);
+      const depois = pedidosRealizadosNoCanal(venda, canal);
+      return antes.subtotal !== depois.subtotal || antes.pedidos !== depois.pedidos;
+    });
+    if (mudou) matriz.desatualizada = true;
+  }
+}
+
 function lerPedidos(pedidosCsv: string, referencia: VendaAnotaiMensal) {
   const { nomes, registros } = lerCsv(pedidosCsv, "Pedidos");
   const anotai = nomes.includes("numero do pedido");
@@ -172,21 +299,28 @@ function lerPedidos(pedidosCsv: string, referencia: VendaAnotaiMensal) {
     retirada: { pedidos: 0, subtotal: 0 },
     salao: { pedidos: 0, subtotal: 0 },
   };
+  const expirados: (PedidoParaSomar & { chave: string; linha: number })[] = [];
+  function adicionar(chave: string, linha: number, canal: CanalVenda, subtotal: number) {
+    if (pedidos.has(chave)) throw new Error(`Pedidos, linha ${linha}: número e data de pedido repetidos.`);
+    totais[canal].pedidos++;
+    totais[canal].subtotal += subtotal;
+    pedidos.set(chave, { linha, canal, subtotal, somaItens: 0, temItens: false });
+  }
   for (const registro of registros) {
     const { numero: linha, campos } = registro;
-    if (status !== undefined) {
-      const situacao = normalizar(campos[status]);
-      if (situacao !== "finalizado" && !(referencia.expiradosPorCanal && situacao === "pedido online expirado")) continue;
-    }
+    const situacao = status === undefined ? "finalizado" : normalizar(campos[status]);
+    if (situacao !== "finalizado" && !(referencia.expiradosPorCanal && situacao === "pedido online expirado")) continue;
     const local = `Pedidos, linha ${linha}`;
-    const chave = chavePedido(campos[numero], campos[data], referencia, local);
-    if (pedidos.has(chave)) throw new Error(`${local}: número e data de pedido repetidos.`);
+    const dia = diaPedido(campos[data], local);
+    const chave = chavePedido(campos[numero], dia, referencia, local);
     const tipo = modalidade(campos[canal], local);
     const valor = paraCentavos(campos[subtotal], local);
-    totais[tipo].pedidos++;
-    totais[tipo].subtotal += valor;
-    pedidos.set(chave, { linha, canal: tipo, subtotal: valor, somaItens: 0, temItens: false });
+    if (situacao === "pedido online expirado") expirados.push({ dia, chave, linha, canal: tipo, subtotal: valor });
+    else adicionar(chave, linha, tipo, valor);
   }
+  if (status !== undefined)
+    for (const p of expiradosContabilizados(expirados, referencia.expiradosPorCanal))
+      adicionar(p.chave, p.linha, p.canal, p.subtotal);
   for (const canal of canais) {
     const esperado = pedidosRealizadosNoCanal(referencia, canal);
     if (totais[canal].pedidos !== esperado.pedidos || totais[canal].subtotal !== esperado.subtotal)

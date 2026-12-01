@@ -84,6 +84,7 @@ export function validarBackup(value: unknown): Database {
       (c) =>
         !month(c.competencia) ||
         !text(c.nome) ||
+      (c.escopo !== undefined && !text(c.escopo)) ||
         !money(c.custoUnidade) ||
         (c.embalagem !== null && !money(c.embalagem)) ||
         (c.recebimentos !== undefined && !recebimentosSchema.safeParse(c.recebimentos).success) ||
@@ -306,14 +307,14 @@ export function validarBackup(value: unknown): Database {
     const subtotais = { delivery: 0, retirada: 0, salao: 0 };
     for (const { restaurante_id, canal, subtotal, pedidos } of matriz.linhas) {
       if (!idsOperacoes.has(restaurante_id)) throw new Error("Venda por setor e canal sem operação válida.");
-      if (venda && pedidos !== undefined && pedidos > pedidosRealizadosNoCanal(venda, canal).pedidos)
+      if (!matriz.desatualizada && venda && pedidos !== undefined && pedidos > pedidosRealizadosNoCanal(venda, canal).pedidos)
         throw new Error("A quantidade de pedidos do setor supera o total do canal.");
       subtotais[canal] += subtotal;
     }
-    if (!venda || matriz.periodoAte !== venda.periodoAte ||
+    if (!venda || (!matriz.desatualizada && (matriz.periodoAte !== venda.periodoAte ||
         subtotais.delivery !== pedidosRealizadosNoCanal(venda, "delivery").subtotal ||
         subtotais.retirada !== pedidosRealizadosNoCanal(venda, "retirada").subtotal ||
-        subtotais.salao !== pedidosRealizadosNoCanal(venda, "salao").subtotal) {
+        subtotais.salao !== pedidosRealizadosNoCanal(venda, "salao").subtotal))) {
       throw new Error("O relatório por setor e canal precisa fechar com os pedidos do Anotaí na mesma competência.");
     }
   }
@@ -362,7 +363,7 @@ export function validarBackup(value: unknown): Database {
 }
 export interface Repositorio {
   carregar(): Database;
-  salvar(db: Database): void;
+  salvar(db: Database, opcoes?: { sincronizar?: boolean }): void;
   exportar(): string;
   importar(json: string): Database;
 }
@@ -380,11 +381,11 @@ export const repositorio: Repositorio = {
       );
     }
   },
-  salvar(db) {
+  salvar(db, { sincronizar = true } = {}) {
     const dados = validarBackup(db);
     try {
       localStorage.setItem(KEY, JSON.stringify(dados));
-      if (typeof window !== "undefined")
+      if (sincronizar && typeof window !== "undefined")
         window.dispatchEvent(new CustomEvent("vila-save", { detail: dados }));
     } catch {
       throw new Error(

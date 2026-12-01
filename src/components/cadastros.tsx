@@ -3,7 +3,7 @@ import { confirmarExclusao } from "./ui";
 import { Numeric } from "./numeric";
 import { useState } from "react";
 import { Building2, Pencil, Plus, Store, Trash2 } from "lucide-react";
-import { dinheiro, paraCentavos, taxaCanal, percentual } from "@/lib/dna";
+import { dinheiro, escopoCanal, paraCentavos, taxaCanal, percentual } from "@/lib/dna";
 import { recebimentosSchema } from "@/lib/recebimentos";
 import { novosCanais, novoDNA } from "@/lib/storage/seed";
 import type { Canal, RegraRecebimento, Restaurante, Taxa } from "@/lib/types";
@@ -222,6 +222,11 @@ export function Canais() {
             if (
               atualizar((draft) => {
                 const i = draft.canais.findIndex((c) => c.id === canal.id);
+                if (draft.canais.some((c) =>
+                  c.id !== canal.id && c.restaurante_id === canal.restaurante_id &&
+                  c.competencia === canal.competencia &&
+                  (c.nome === canal.nome || escopoCanal(c) === escopoCanal(canal)),
+                )) throw new Error("Já existe um canal com esse nome ou vínculo na competência.");
                 if (i < 0) draft.canais.push(canal);
                 else draft.canais[i] = canal;
               })
@@ -262,11 +267,14 @@ function CanalModal({
         dias: formNumber(f, `dias-${id}`),
       })));
       if (!regras.success) throw new Error(regras.error.issues[0].message);
+      const nome = formString(f, "nome");
+      const escopo = canal ? escopoCanal(canal) : nome;
       save({
         id: canal?.id ?? crypto.randomUUID(),
         restaurante_id: restaurante.id,
         competencia: mes,
-        nome: formString(f, "nome"),
+        nome,
+        ...(escopo !== nome && { escopo }),
         custoUnidade: paraCentavos(formString(f, "custo")),
         embalagem: embalagem === "" ? null : paraCentavos(embalagem),
         taxas,

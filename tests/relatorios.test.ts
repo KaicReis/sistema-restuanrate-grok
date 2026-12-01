@@ -3,7 +3,7 @@ import { compraRegistradaSchema } from "../src/lib/purchases";
 import { montarRelatorio } from "../src/lib/relatorios";
 import { historicoInsumo } from "../src/lib/relatorio-insumos";
 import { novoDNA } from "../src/lib/storage/seed";
-import type { Database } from "../src/lib/types";
+import type { Database, Insumo } from "../src/lib/types";
 
 const mes = "2026-01";
 
@@ -76,6 +76,29 @@ describe("relatórios da Vila", () => {
       compras: 3419, resultado: -250, cmv: 0, receita: 0,
     });
   });
+
+  it("preserva a origem e a cobertura da receita na evolução mensal", () => {
+    const db = base();
+    db.faturamentosConsolidados = [{
+      competencia: mes, valor: 145000, fonte: "anotai",
+      coberturaSalao: "parcial", periodoAte: mes + "-21",
+    }];
+    const vila = montarRelatorio(db, mes, "a-vila", 3);
+    expect(vila.serie.at(-1)).toMatchObject({
+      receita: 145000, fonteReceita: "anotai", receitaParcial: true,
+      receitaAnotai: { coberturaSalao: "parcial", periodoAte: mes + "-21" },
+    });
+    expect(vila.serie[0]).toMatchObject({
+      receita: null, fonteReceita: null, receitaParcial: false, receitaAnotai: null,
+    });
+
+    db.fechamentosFinanceiros = [{
+      restaurante_id: "bora", competencia: mes, receitaBruta: 20000, descontos: 0, estornos: 0,
+    }];
+    expect(montarRelatorio(db, mes, "bora", 3).atual).toMatchObject({
+      receita: 20000, fonteReceita: "dre", receitaParcial: false, receitaAnotai: null,
+    });
+  });
 });
 
 it("compara preços de insumos pela mesma unidade de compra e preserva meses sem lançamento", () => {
@@ -95,6 +118,30 @@ it("compara preços de insumos pela mesma unidade de compra e preserva meses sem
   expect(historicoInsumo(insumo, mes).variacao).toBeNull();
 });
 
+it("mantém os preços anteriores disponíveis com o preço mais recente pendente", () => {
+  const padrao = { unidade: "kg" as const, quantidade: 1, rendimento: 100 };
+  const insumo: Insumo = {
+    ...padrao, id: "o", restaurante_id: "bora", nome: "Óleo", preco: 4000,
+    historicoPrecos: {
+      "2025-11": { ...padrao, preco: 2000 },
+      "2025-12": { ...padrao, preco: 3000 },
+      [mes]: { ...padrao, preco: 0, precoPendente: true },
+      "2026-02": { ...padrao, preco: 4000 },
+    },
+  };
+  expect(historicoInsumo(insumo, mes)).toMatchObject({
+    atual: null,
+    competenciaPendente: mes,
+    anterior: { competencia: "2025-12", valor: 3000 },
+    variacao: null,
+    historico: [
+      { competencia: "2025-12", valor: 3000 },
+      { competencia: "2025-11", valor: 2000 },
+    ],
+  });
+  expect(historicoInsumo(insumo, "2025-12").atual?.valor).toBe(3000);
+  expect(historicoInsumo(insumo, "2026-02").atual?.valor).toBe(4000);
+});
 
 it("inclui totais conferidos de documentos históricos sem exigir itens fictícios", () => {
   const db = base();

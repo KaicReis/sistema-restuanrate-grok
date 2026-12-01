@@ -67,7 +67,7 @@ describe("medidas de uso na ficha técnica", () => {
     expect(() => calcularCMV(produto, [{ ...queijo, unidade: "un", quantidade: 40 }])).toThrow(/não é compatível/);
   });
 
-  it("não reutiliza o número de fatias do pacote antigo ao registrar nova compra", () => {
+  it("preserva a quantidade de fatias quando a nova compra mantém o conteúdo do pacote", () => {
     const db = criarBase();
     db.insumos.push({ ...queijo });
     db.produtos.push(structuredClone(ficha));
@@ -83,8 +83,8 @@ describe("medidas de uso na ficha técnica", () => {
     const antes = insumosMes(db, "2026-10").find((i) => i.id === queijo.id)!;
     const depois = insumosMes(db, "2026-11").find((i) => i.id === queijo.id)!;
     expect(calcularCMV(ficha, [antes])).toBe(200);
-    expect(depois.unidadesNaCompra).toBeUndefined();
-    expect(() => calcularCMV(ficha, [depois])).toThrow(/quantas unidades/);
+    expect(depois.unidadesNaCompra).toBe(40);
+    expect(calcularCMV(ficha, [depois])).toBe(225);
     expect(validarBackup(JSON.parse(JSON.stringify(db))).produtos.at(-1)?.itens[0].unidade).toBe("un");
     expect(() => validarBackup({
       ...db,

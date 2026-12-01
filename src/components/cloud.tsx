@@ -10,10 +10,12 @@ import {
 } from "react";
 import type { Database } from "@/lib/types";
 import { repositorio, validarBackup } from "@/lib/storage";
+import { migrar } from "@/lib/storage/migrate";
 import { criarBase } from "@/lib/storage/seed";
 import { conciliarDados } from "@/lib/sincronizacao";
 const chaveRascunho = "vila:rascunho-nuvem";
 const avisoConflito = "Outro dispositivo alterou os dados. Baixe as alterações locais antes de carregar a versão da nuvem.";
+export const eventoDadosNuvem = "vila-dados-nuvem";
 type Rascunho = { revision: number; data: Database };
 
 function lerRascunho(): Rascunho | null {
@@ -37,9 +39,11 @@ function enviarDados(data: Database, revision: number) {
 }
 
 function editandoDados() {
+  const ativo = document.activeElement;
   return Boolean(
-    document.querySelector('form[data-dirty="true"], dialog[open]') ||
-      document.activeElement?.matches("input,select,textarea,[contenteditable=true]"),
+    document.querySelector('[data-dirty="true"], dialog[open]') ||
+      (ativo?.matches("input,select,textarea,[contenteditable=true]") &&
+        !ativo.closest("[data-navegacao-periodo]")),
   );
 }
 
@@ -176,7 +180,7 @@ export function Cloud({ children }: { children: ReactNode }) {
       } else {
         setNotice("Salvo na nuvem");
       }
-      repositorio.salvar(recuperado?.data ?? data);
+      repositorio.salvar(recuperado?.data ?? data, { sincronizar: false });
       localStorage.setItem("vila:linked", "true");
       localStorage.removeItem("vila:pending");
       setState("ready");
@@ -192,6 +196,13 @@ export function Cloud({ children }: { children: ReactNode }) {
     if (state !== "ready" || mode !== "cloud") return;
     const controle = new AbortController();
     let consultando = false;
+    function aplicarDadosDaNuvem(data: Database, novaRevisao: number) {
+      const disponivel = migrar(data);
+      repositorio.salvar(disponivel, { sincronizar: false });
+      revision.current = novaRevisao;
+      base.current = data;
+      window.dispatchEvent(new CustomEvent<Database>(eventoDadosNuvem, { detail: disponivel }));
+    }
     async function tentarConciliar(data: Database, enviada: number) {
       const anterior = base.current;
       const elegivel = () => !controle.signal.aborted &&
@@ -204,14 +215,13 @@ export function Cloud({ children }: { children: ReactNode }) {
         if (!elegivel() || !Number.isSafeInteger(remoto.revision) || remoto.revision <= enviada) return false;
         const conciliado = conciliarDados(anterior, data, validarBackup(remoto.data));
         if (!conciliado) return false;
-        const envio = await enviarDados(validarBackup(conciliado), remoto.revision);
+        const dados = validarBackup(conciliado);
+        const envio = await enviarDados(dados, remoto.revision);
         const resultado = await envio.json().catch(() => null);
         if (!envio.ok || resultado?.revision !== remoto.revision + 1 || !elegivel()) return false;
-        revision.current = resultado.revision;
+        aplicarDadosDaNuvem(dados, resultado.revision);
         draft.current = null;
         persistirRascunho();
-        confirmedReload.current = true;
-        window.location.reload();
         return true;
       } catch {
         return false;
@@ -268,6 +278,12 @@ export function Cloud({ children }: { children: ReactNode }) {
       if (consultando || !podeAtualizar()) return;
       consultando = true;
       const geracao = savingGeneration.current;
+      const elegivel = (novaRevisao: number) =>
+        !controle.signal.aborted &&
+        Number.isSafeInteger(novaRevisao) &&
+        novaRevisao > revision.current &&
+        savingGeneration.current === geracao &&
+        podeAtualizar();
       try {
         const res = await fetch("/api/data?meta=1", {
           cache: "no-store",
@@ -275,15 +291,11 @@ export function Cloud({ children }: { children: ReactNode }) {
         });
         if (!res.ok) return;
         const result = await res.json();
-        if (
-          !controle.signal.aborted &&
-          Number.isSafeInteger(result.revision) &&
-          result.revision > revision.current &&
-          savingGeneration.current === geracao &&
-          podeAtualizar()
-        ) {
-          window.location.reload();
-        }
+        if (!elegivel(result.revision)) return;
+        const consulta = await fetch("/api/data", { cache: "no-store", signal: controle.signal });
+        if (!consulta.ok) return;
+        const remoto = await consulta.json();
+        if (elegivel(remoto.revision)) aplicarDadosDaNuvem(validarBackup(remoto.data), remoto.revision);
       } catch {
         /* próxima consulta tentará novamente */
       } finally {

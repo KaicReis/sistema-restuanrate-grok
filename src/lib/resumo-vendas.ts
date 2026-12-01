@@ -5,7 +5,8 @@ import type { CanalVenda } from "./vendas-setor-canal";
 export function resumoVendas(db: Pick<Database, "vendasAnotai" | "vendasSetorCanal">, mes: string, setor: string) {
   const vendas = db.vendasAnotai ?? [];
   const venda = vendas.find((item) => item.competencia === mes);
-  const registro = db.vendasSetorCanal?.find((item) => item.competencia === mes);
+  const matriz = db.vendasSetorCanal?.find((item) => item.competencia === mes);
+  const registro = matriz?.desatualizada ? undefined : matriz;
   const coberturaSalao = venda ? coberturaSalaoAnotai(venda, inicioSalaoAnotai(vendas)) : "ausente";
   const periodoAte = registro?.periodoAte ?? venda?.periodoAte;
   const parcial = Boolean(periodoAte || coberturaSalao !== "integral");
@@ -14,7 +15,7 @@ export function resumoVendas(db: Pick<Database, "vendasAnotai" | "vendasSetorCan
     return total + (setorCorreto && (linha.canal !== "salao" || coberturaSalao !== "ausente") ? linha.subtotal : 0);
   }, 0);
   const total = totalDetalhado ?? (setor === "a-vila" && venda ? totalizarVendasAnotai(venda).subtotal : null);
-  return { venda, registro, coberturaSalao, periodoAte, parcial, total, totalDetalhado };
+  return { venda, registro, matrizDesatualizada: matriz?.desatualizada === true, coberturaSalao, periodoAte, parcial, total, totalDetalhado };
 }
 
 export function selecionarLinhasVendas(

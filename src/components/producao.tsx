@@ -31,6 +31,7 @@ import {
   custoReceita,
   custoUnidadeUso,
   dinheiro,
+  escopoCanal,
   insumoDeEmbalagem,
   paraCentavos,
   percentual,
@@ -39,6 +40,8 @@ import {
   unidadesFicha,
 } from "@/lib/dna";
 import { insumosMes } from "@/lib/v2";
+import { compraDeReferencia, referenciaDaLinha } from "@/lib/purchases";
+import { normalizarPrecoInsumo, type PrecoInsumo } from "@/lib/relatorio-insumos";
 import { useSistema } from "./context";
 import {
   AddButton,
@@ -58,6 +61,21 @@ const moedaInsumo = new Intl.NumberFormat("pt-BR", {
   currency: "BRL",
   maximumFractionDigits: 4,
 });
+
+function precoPorMedida(insumo: PrecoInsumo) {
+  const preco = normalizarPrecoInsumo(insumo);
+  return preco ? `${moedaInsumo.format(preco.valor / 100)} / ${preco.unidade}` : "Preço pendente";
+}
+
+function dadosVisiveisDaCompra(insumo: Insumo, linha: Parameters<typeof referenciaDaLinha>[0]) {
+  const lote = referenciaDaLinha(linha);
+  const unidades = insumo.unidadesNaCompra === undefined ? undefined :
+    insumo.unidadesNaCompra / insumo.quantidade * lote.quantidade;
+  return {
+    ...lote,
+    unidadesNaCompra: unidades === undefined ? undefined : Math.round(unidades),
+  };
+}
 
 function AlertasInsumos({ alertas }: { alertas: AlertaInsumo[] }) {
   if (!alertas.length) return null;
@@ -109,6 +127,8 @@ export function Insumos() {
       (i) => i.restaurante_id === restaurante.id,
     ),
     record = edit && edit !== "new" ? edit : null;
+  const referencia = record ? compraDeReferencia(db, record, mes) : undefined;
+  const dadosVisiveis = record && referencia ? dadosVisiveisDaCompra(record, referencia.linha) : record;
   const embalagensPendentes = restaurante.id === "bora" ? embalagensBoraPendentes(db.insumos) : [];
   const emCombo = db.combos?.some((combo) => combo.embalagens?.some((item) => item.insumo_id === record?.id));
   const setor = restaurante.id;
@@ -154,6 +174,13 @@ export function Insumos() {
         rendimento: formNumber(f, "rendimento"),
         precoPendente: formString(f, "preco") === "",
       };
+      if (record && dadosVisiveis && referencia &&
+          snapshot.preco === dadosVisiveis.preco && snapshot.quantidade === dadosVisiveis.quantidade &&
+          snapshot.unidade === record.unidade && snapshot.unidadesNaCompra === dadosVisiveis.unidadesNaCompra) {
+        snapshot.preco = record.preco;
+        snapshot.quantidade = record.quantidade;
+        snapshot.unidadesNaCompra = record.unidadesNaCompra;
+      }
       if (
         snapshot.quantidade <= 0 ||
         snapshot.rendimento <= 0 ||
@@ -260,80 +287,61 @@ export function Insumos() {
               (status === "arquivados" ? insumoArquivado(i) : !insumoArquivado(i)) &&
               (status !== "pendentes" || i.precoPendente),
           )
-          .map((i) => (
-            <div
-              className="ingredient-row clickable-row"
-              role="button"
-              tabIndex={0}
-              aria-label={`Editar ${i.nome}`}
-              onClick={() => {
-                setError("");
-                setEdit(i);
-              }}
-              onKeyDown={(e) => {
-                if (
-                  e.target === e.currentTarget &&
-                  (e.key === "Enter" || e.key === " ")
-                ) {
-                  e.preventDefault();
-                  setEdit(i);
-                }
-              }}
-              key={i.id}
-            >
-              <div className="ingredient-name">
-                <strong>{i.nome}</strong>
-                <small>
-                  {i.quantidade.toLocaleString("pt-BR")} {i.unidade} ·{" "}
-                  {i.rendimento.toLocaleString("pt-BR")}% aproveitável
-                  {i.unidadesNaCompra !== undefined &&
-                    ` · ${i.unidadesNaCompra.toLocaleString("pt-BR")} un na compra`}
-                  {insumoDeEmbalagem(i) && !i.precoPendente && unidadesFicha(i).includes("un") &&
-                    ` · ${dinheiro(custoUnidadeUso(i, "un"))}/un`}
-                  {(() => {
-                    const compra = [...(db.compras ?? [])]
-                      .filter(
-                        (c) =>
-                          c.restaurante_id === restaurante.id &&
-                          c.itens.some(
-                            (l) => l.insumo_id === i.id && !l.ignorar,
-                          ),
-                      )
-                      .sort((a, b) => b.data.localeCompare(a.data))[0];
-                    const line = compra?.itens.find(
-                      (l) => l.insumo_id === i.id && !l.ignorar,
-                    );
-                    return (
-                      line && (
-                        <span className="last-purchase">
-                          Último preço:{" "}
-                          {dinheiro(
-                            Math.round(
-                              (line.valorUnitario / (line.conteudo ?? 1)) * 100,
-                            ),
-                          )}
-                          /{line.unidade} · Compra:{" "}
-                          {compra.data.split("-").reverse().join("/")}
-                        </span>
-                      )
-                    );
-                  })()}
-                </small>
-              </div>
-              <strong className={i.precoPendente ? "negative" : ""}>
-                {i.precoPendente ? "Preço pendente" : dinheiro(i.preco)}
-              </strong>
-              <button
-                className="button"
+          .map((i) => {
+            const compraInsumo = compraDeReferencia(db, i, mes);
+            const lote = compraInsumo ? dadosVisiveisDaCompra(i, compraInsumo.linha) : i;
+            return (
+              <div
+                className="ingredient-row clickable-row"
+                role="button"
+                tabIndex={0}
+                aria-label={`Editar ${i.nome}`}
                 onClick={() => {
                   setError("");
                   setEdit(i);
                 }}
+                onKeyDown={(e) => {
+                  if (
+                    e.target === e.currentTarget &&
+                    (e.key === "Enter" || e.key === " ")
+                  ) {
+                    e.preventDefault();
+                    setEdit(i);
+                  }
+                }}
+                key={i.id}
               >
-                Editar / histórico
-              </button>
-            </div>
-          ))}
+                <div className="ingredient-name">
+                  <strong>{i.nome}</strong>
+                  <small>
+                    {i.rendimento.toLocaleString("pt-BR")}% aproveitável
+                    {lote.unidadesNaCompra !== undefined &&
+                      ` · ${lote.unidadesNaCompra.toLocaleString("pt-BR")} un na compra`}
+                    {insumoDeEmbalagem(i) && !i.precoPendente && unidadesFicha(i).includes("un") &&
+                      ` · ${dinheiro(custoUnidadeUso(i, "un"))}/un`}
+                    {compraInsumo && (
+                      <span className="last-purchase">
+                        Compra de {compraInsumo.compra.data.split("-").reverse().join("/")}
+                        {" · "}{lote.quantidade.toLocaleString("pt-BR", { maximumFractionDigits: 10 })} {i.unidade}
+                      </span>
+                    )}
+                  </small>
+                </div>
+                <strong className={i.precoPendente ? "negative" : ""}>
+                  {precoPorMedida(i)}
+                </strong>
+                <button
+                  className="button"
+                  onClick={() => {
+                    setError("");
+                    setEdit(i);
+                  }}
+                >
+                  Editar / histórico
+                </button>
+              </div>
+            );
+          })}
       </Panel>
       {cadastrarEmbalagens && embalagensPendentes.length > 0 && (
         <Modal title="Cadastrar embalagens do Bora" close={() => setCadastrarEmbalagens(false)}>
@@ -391,16 +399,16 @@ export function Insumos() {
                   name="quantidade"
                   min="0.000001"
                   required
-                  defaultValue={record?.quantidade ?? 1}
+                  defaultValue={dadosVisiveis?.quantidade ?? 1}
                 />
               </Field>
-              <Field label="Preço pago (R$), em branco = pendente">
+              <Field label="Valor de compra usado no custo (R$)" hint="Deixe em branco se o valor estiver pendente.">
                 <input
                   name="preco"
                   inputMode="decimal"
                   defaultValue={
-                    record && !record.precoPendente
-                      ? (record.preco / 100).toFixed(2).replace(".", ",")
+                    dadosVisiveis && !record?.precoPendente
+                      ? (dadosVisiveis.preco / 100).toFixed(2).replace(".", ",")
                       : ""
                   }
                 />
@@ -413,7 +421,7 @@ export function Insumos() {
                   name="unidadesNaCompra"
                   min={1}
                   step={1}
-                  defaultValue={record?.unidadesNaCompra ?? ""}
+                  defaultValue={dadosVisiveis?.unidadesNaCompra ?? ""}
                   placeholder="Ex.: 40 fatias"
                 />
               </Field>
@@ -436,10 +444,7 @@ export function Insumos() {
                       {m === "0000-01"
                         ? "Base migrada da v1"
                         : m.split("-").reverse().join("/")}{" "}
-                      · {h.precoPendente ? "Preço pendente" : dinheiro(h.preco)}{" "}
-                      · {h.quantidade.toLocaleString("pt-BR")} {h.unidade}
-                      {h.unidadesNaCompra !== undefined &&
-                        ` · ${h.unidadesNaCompra.toLocaleString("pt-BR")} un na compra`}
+                      · {precoPorMedida(h)}
                     </p>
                   ))}
               </Panel>
@@ -1004,18 +1009,21 @@ function PreparoModal({
                   >
                     <option value="">Todos os canais</option>
                     {Array.from(
-                      new Set(
+                      new Map(
                         db.canais
                           .filter(
                             (c) =>
                               c.restaurante_id === restaurante.id &&
                               c.competencia === mes,
                           )
-                          .map((c) => c.nome),
+                          .map((c) => [escopoCanal(c), c.nome] as const),
                       ),
-                    ).map((n) => (
-                      <option key={n}>{n}</option>
+                    ).map(([escopo, nome]) => (
+                      <option key={escopo} value={escopo}>{nome}</option>
                     ))}
+                    {item.canal && !db.canais.some((c) =>
+                      c.restaurante_id === restaurante.id && c.competencia === mes && escopoCanal(c) === item.canal,
+                    ) && <option value={item.canal}>{item.canal} · indisponível no mês</option>}
                   </select>
                 </Field>
               )}

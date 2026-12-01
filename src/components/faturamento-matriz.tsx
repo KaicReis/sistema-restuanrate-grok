@@ -8,7 +8,7 @@ import type { CanalVenda } from "@/lib/vendas-setor-canal";
 import { resumoVendas, selecionarLinhasVendas } from "@/lib/resumo-vendas";
 import { operacoes } from "@/lib/v2";
 import { useSistema } from "./context";
-import { ImportarVendasSetorCanal } from "./importar-vendas-setor-canal";
+import { ImportarPedidosAnotai, ImportarVendasSetorCanal } from "./importar-vendas-setor-canal";
 import { Panel } from "./ui";
 import "./faturamento-matriz.css";
 
@@ -31,7 +31,7 @@ function nomeMes(competencia: string) {
 export function FaturamentoMatriz({ setor }: { setor: string }) {
   const { db, mes, selecionar } = useSistema();
   const [canal, setCanal] = useState<CanalVenda | "todos">("todos");
-  const { registro, venda, coberturaSalao, periodoAte, parcial, total: totalApurado } = resumoVendas(db, mes, setor);
+  const { registro, venda, coberturaSalao, periodoAte, parcial, matrizDesatualizada, total: totalApurado } = resumoVendas(db, mes, setor);
   const grupo = setor === "a-vila";
   const setores = operacoes(db).filter((item) => grupo || item.id === setor);
   const canaisVisiveis = canais.filter(({ id }) => canal === "todos" || id === canal);
@@ -67,9 +67,11 @@ export function FaturamentoMatriz({ setor }: { setor: string }) {
           <p className="sales-kicker">Vendas realizadas · Anotaí</p>
           <h2 id="vendas-realizadas-titulo">{db.restaurantes.find(({ id }) => id === setor)?.nome} · {nomeMes(mes)}</h2>
           <strong className={totalApurado === null ? "sales-missing" : "sales-amount"}>
-            {totalApurado === null ? "Sem dados para este período" : dinheiro(totalApurado)}
+            {totalApurado === null ? (venda ? "Detalhamento da operação pendente" : "Sem dados para este período") : dinheiro(totalApurado)}
           </strong>
-          <p>{totalApurado === null ? "Nenhum valor realizado foi apurado para esta seleção." : "Valores dos pedidos contabilizados, sem frete."}</p>
+          <p>{totalApurado === null && venda
+            ? "O faturamento consolidado está disponível em A Vila."
+            : totalApurado === null ? "Nenhum valor realizado foi apurado para esta seleção." : "Valores dos pedidos contabilizados, sem frete."}</p>
           {totalApurado !== null && parcial && (
             <p className="sales-coverage">
               <strong>Dados parciais.</strong>{periodoAte && ` Dados até ${dataLonga.format(new Date(`${periodoAte}T12:00:00Z`))}.`}
@@ -78,14 +80,15 @@ export function FaturamentoMatriz({ setor }: { setor: string }) {
             </p>
           )}
         </div>
-        {!registro && (
+        {(!registro || grupo) && (
           <div className="sales-hero-action">
-            <button type="button" className="button" onClick={() => {
+            {grupo && <ImportarPedidosAnotai key={mes} competencia={mes} />}
+            {!registro && <button type="button" className="button" onClick={() => {
               const aviso = document.getElementById("vendas-detalhamento");
               aviso?.focus({ preventScroll: true });
               aviso?.scrollIntoView({ block: "nearest" });
-            }}>Ver o que falta</button>
-            {venda && <ImportarVendasSetorCanal key={mes} competencia={mes} />}
+            }}>Ver o que falta</button>}
+            {!registro && venda && <ImportarVendasSetorCanal key={mes} competencia={mes} />}
           </div>
         )}
       </section>
@@ -108,7 +111,8 @@ export function FaturamentoMatriz({ setor }: { setor: string }) {
           <div className="faturamento-matriz-aviso" id="vendas-detalhamento" tabIndex={-1} role="status">
             <FileSpreadsheet size={19} aria-hidden="true" />
             <div>
-              <strong>Detalhamento pendente para {nomeMes(mes)}</strong>
+              <strong>{matrizDesatualizada ? "Detalhamento a atualizar" : "Detalhamento pendente"} para {nomeMes(mes)}</strong>
+              {matrizDesatualizada && <p>Os pedidos foram atualizados. Reimporte os arquivos do mesmo período para conferir os totais por setor.</p>}
               {!venda && <p>Primeiro, os totais de pedidos deste mês precisam estar disponíveis na gestão para conferir os arquivos do Anotaí.</p>}
               <p>Para separar as vendas, são necessários dois CSVs do mesmo mês: pedidos com canal de venda e itens com número e data do pedido, nome do produto e valor cobrado após descontos. O setor vem do catálogo do Gestão.</p>
               {grupo && setores.length > 0 && (
