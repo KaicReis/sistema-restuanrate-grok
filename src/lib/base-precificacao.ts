@@ -2,19 +2,20 @@ import Decimal from "decimal.js";
 import { z } from "zod";
 import { receitaAposAbatimentos } from "./rateio";
 import { resumoVendas } from "./resumo-vendas";
-import { inicioSalaoAnotai } from "./vendas-anotai";
+import { competenciaAtual } from "./storage/seed";
 import type { Database, DNA } from "./types";
 
 const centavos = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
 const anoBase = z.number().int().min(2000).max(2100);
 const competencia = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
 const realizadoOuEstimado = z.enum(["anotai", "dre", "dna", "estimativa", "estimativa_cobertura"]);
-type Fonte = z.infer<typeof realizadoOuEstimado>;
 const mesBase = z.strictObject({
   competencia,
   valor: centavos,
   fonte: z.enum([...realizadoOuEstimado.options, "substituido"]),
 });
+
+// Preserva a leitura das bases manuais e das médias fixadas em backups antigos.
 export const basePrecificacaoSchema = z.discriminatedUnion("modo", [
   z.strictObject({ modo: z.literal("mensal"), restaurante_id: z.string().min(1).max(500) }),
   z.strictObject({ modo: z.literal("manual"), restaurante_id: z.string().min(1).max(500), valor: centavos.min(1) }),
@@ -38,61 +39,95 @@ export const basePrecificacaoSchema = z.discriminatedUnion("modo", [
 });
 
 export type BasePrecificacao = z.infer<typeof basePrecificacaoSchema>;
-type FonteMensal = Pick<Database, "dnas" | "fechamentosFinanceiros" | "vendasAnotai" | "vendasSetorCanal" | "vendasSetoresEstimadas">;
-type MesComFonte = { competencia: string; valor: number; fonte: Fonte };
-type Sugestao = { ano: number; meses: z.infer<typeof mesBase>[]; menorMes: string; valor: number };
+type FonteMensal = Pick<Database, "restaurantes" | "dnas" | "fechamentosFinanceiros" | "vendasAnotai" | "vendasSetorCanal" | "vendasSetoresEstimadas">;
+type DadosBasePrecificacao = FonteMensal & Pick<Database, "basesPrecificacao">;
+export type MesPrecificacao = {
+  competencia: string;
+  valor: number;
+  fonte: "anotai" | "dre" | "dna" | "estimativa" | "estimativa_parcial";
+};
+export type BaseAnualPrecificacao = { inicio: string; fim: string; meses: MesPrecificacao[]; valor: number };
+export type BaseEfetivaPrecificacao = (BaseAnualPrecificacao & { modo: "automatica" }) |
+  Exclude<BasePrecificacao, { modo: "mensal" }>;
 
 function mediaCentavos(meses: readonly { valor: number }[]) {
   return meses.reduce((total, mes) => total.plus(mes.valor), new Decimal(0)).div(meses.length).round().toNumber();
 }
 
-function valorDoMes(db: FonteMensal, setor: string, mes: string): MesComFonte | null {
+function receitaValida(valor: number | null | undefined): valor is number {
+  return typeof valor === "number" && Number.isSafeInteger(valor) && valor >= 0;
+}
+
+function ultimoDiaDoMes(competencia: string) {
+  const [ano, mes] = competencia.split("-").map(Number);
+  return `${competencia}-${new Date(Date.UTC(ano, mes, 0)).getUTCDate()}`;
+}
+
+function valorDoMes(db: FonteMensal, setor: string, mes: string): MesPrecificacao | null {
   const vendas = resumoVendas(db, mes, setor);
-  if (vendas.totalDetalhado !== undefined && !vendas.parcial) {
+  const temLinhaDoSetor = vendas.registro?.linhas.some((linha) => linha.restaurante_id === setor);
+  if (!vendas.parcial && temLinhaDoSetor && receitaValida(vendas.totalDetalhado)) {
     return { competencia: mes, valor: vendas.totalDetalhado, fonte: "anotai" };
   }
 
   const dre = receitaAposAbatimentos(db.fechamentosFinanceiros?.find(
     (item) => item.restaurante_id === setor && item.competencia === mes,
   ));
-  if (dre !== null) return { competencia: mes, valor: dre, fonte: "dre" };
+  if (receitaValida(dre)) return { competencia: mes, valor: dre, fonte: "dre" };
 
   const dna = db.dnas.find((item) =>
     item.restaurante_id === setor && item.competencia === mes &&
     item.tipoFaturamento === "realizado" && !item.historico,
   );
-  if (dna) return { competencia: mes, valor: dna.faturamento, fonte: "dna" };
+  if (receitaValida(dna?.faturamento)) return { competencia: mes, valor: dna.faturamento, fonte: "dna" };
 
   const relatorio = db.vendasSetoresEstimadas?.find((item) => item.competencia === mes);
-  if (!relatorio || relatorio.relatorioParcial || relatorio.periodoAte || relatorio.itensPendentes?.length) return null;
+  if (!relatorio || (relatorio.periodoAte && relatorio.periodoAte !== ultimoDiaDoMes(mes))) return null;
+  const estimativa = relatorio.setores.find(({ restaurante_id }) => restaurante_id === setor);
+  if (!receitaValida(estimativa?.valor)) return null;
   const classificadas = relatorio.setores.reduce((total, item) => total + item.unidades, 0);
-  if (classificadas !== relatorio.unidadesNoArquivo - (relatorio.unidadesExcluidas ?? 0)) return null;
-  const item = relatorio.setores.find(({ restaurante_id }) => restaurante_id === setor);
-  if (!item) return null;
-  // O relatório de itens é uma fonte distinta. Um mês inteiro elegível para
-  // planejamento não comprova cobertura do salão quando o Anotaí não a tem.
-  const inicioSalao = inicioSalaoAnotai(db.vendasAnotai ?? []);
-  const coberturaNaoComprovada = vendas.venda ? vendas.coberturaSalao !== "integral" :
-    Boolean(inicioSalao && inicioSalao > `${mes}-01`);
-  return { competencia: mes, valor: item.valor, fonte: coberturaNaoComprovada ? "estimativa_cobertura" : "estimativa" };
+  const consideraTodosOsItens = classificadas === relatorio.unidadesNoArquivo - (relatorio.unidadesExcluidas ?? 0);
+  const parcial = Boolean(relatorio.relatorioParcial || relatorio.periodoAte || relatorio.itensPendentes?.length ||
+    !consideraTodosOsItens || vendas.coberturaSalao !== "integral");
+  return { competencia: mes, valor: estimativa.valor, fonte: parcial ? "estimativa_parcial" : "estimativa" };
 }
 
-// O mês corrente e os meses futuros nunca entram no cálculo, nem como substituição.
-export function sugerirBasePrecificacao(db: FonteMensal, setor: string, ano: number, mesAtual: string): Sugestao | null {
-  if (!anoBase.safeParse(ano).success || setor === "a-vila" || !competencia.safeParse(mesAtual).success) return null;
-  const meses = Array.from({ length: 12 }, (_, i) => `${ano}-${String(i + 1).padStart(2, "0")}`)
-    .filter((mes) => mes < mesAtual);
-  const apurados = meses.map((mes) => valorDoMes(db, setor, mes));
-  const pior = apurados.reduce<MesComFonte | null>((menor, mes) =>
-    mes && (!menor || mes.valor < menor.valor) ? mes : menor, null);
-  if (!pior) return null;
-  const completados = meses.map((competencia, i) => apurados[i] ?? {
-    competencia, valor: pior.valor, fonte: "substituido" as const,
-  });
-  return { ano, meses: completados, menorMes: pior.competencia, valor: mediaCentavos(completados) };
+export function competenciasEncerradasBaseAnual(mesSelecionado: string, mesAtual: string): string[] {
+  if (!competencia.safeParse(mesSelecionado).success || !competencia.safeParse(mesAtual).success) return [];
+  const corte = mesSelecionado < mesAtual ? mesSelecionado : mesAtual;
+  const [ano, mes] = corte.split("-").map(Number);
+  if (!anoBase.safeParse(ano).success) return [];
+  return Array.from({ length: 12 }, (_, indice) =>
+    new Date(Date.UTC(ano, mes - 13 + indice, 1)).toISOString().slice(0, 7),
+  );
 }
 
-export function dnaParaPrecificacao(db: Pick<Database, "basesPrecificacao">, dna: DNA): DNA {
-  const base = db.basesPrecificacao?.find(({ restaurante_id }) => restaurante_id === dna.restaurante_id);
-  return !base || base.modo === "mensal" ? dna : { ...dna, faturamento: base.valor };
+function operacaoValida(db: FonteMensal, setor: string) {
+  return setor !== "a-vila" && db.restaurantes.some((r) => r.id === setor && !r.grupo);
+}
+
+export function baseAnualPrecificacao(
+  db: FonteMensal, setor: string, mesSelecionado: string, mesAtual: string,
+): BaseAnualPrecificacao | null {
+  if (!operacaoValida(db, setor)) return null;
+  const encerradas = competenciasEncerradasBaseAnual(mesSelecionado, mesAtual);
+  const meses = encerradas.map((mes) => valorDoMes(db, setor, mes)).filter((mes) => mes !== null);
+  return meses.length
+    ? { inicio: encerradas[0], fim: encerradas[encerradas.length - 1], meses, valor: mediaCentavos(meses) }
+    : null;
+}
+
+export function baseEfetivaPrecificacao(
+  db: DadosBasePrecificacao, setor: string, mesSelecionado: string, mesAtual: string,
+): BaseEfetivaPrecificacao | null {
+  const automatica = baseAnualPrecificacao(db, setor, mesSelecionado, mesAtual);
+  if (automatica) return { modo: "automatica", ...automatica };
+  if (!operacaoValida(db, setor)) return null;
+  const legada = basePrecificacaoSchema.safeParse(db.basesPrecificacao?.find(({ restaurante_id }) => restaurante_id === setor));
+  return legada.success && legada.data.modo !== "mensal" ? legada.data : null;
+}
+
+export function dnaParaPrecificacao(db: DadosBasePrecificacao, dna: DNA, mesAtual = competenciaAtual()): DNA {
+  const base = baseEfetivaPrecificacao(db, dna.restaurante_id, dna.competencia, mesAtual);
+  return { ...dna, faturamento: base?.valor ?? 0 };
 }

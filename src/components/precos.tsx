@@ -7,7 +7,7 @@ import { ListaPendenciasFicha } from "./pendencias-ficha";
 import { Numeric } from "./numeric";
 import { useState } from "react";
 import { AlertTriangle, Check, Search, TrendingUp } from "lucide-react";
-import type { Canal, Produto } from "@/lib/types";
+import type { Canal, DNA, Insumo, Produto } from "@/lib/types";
 import { pendenciasFicha } from "@/lib/pendencias-ficha";
 import {
   calcularMargens,
@@ -27,18 +27,12 @@ const filtros = [
   { id: "prontos", rotulo: "Prontos para precificar" },
 ] as const;
 export function Precos() {
-  const { db, restaurante, mes, ir } = useSistema(),
-    [canalId, setCanal] = useState(
-      () =>
-        db.canais.find(
-          (c) =>
-            c.restaurante_id === restaurante.id &&
-            c.competencia === mes &&
-            escopoCanal(c) === "Salão",
-        )?.id ?? "todos",
-    ),
+  const { db, dna, restaurante, mes, ir } = useSistema(),
+    [canalId, setCanal] = useState("todos"),
     [search, setSearch] = useState(""),
     [status, setStatus] = useState<(typeof filtros)[number]["id"]>("todos");
+  const dnaPrecificacao = dnaParaPrecificacao(db, dna);
+  const insumos = insumosMes(db, mes);
   const produtos = db.produtos.filter(
       (p) => p.restaurante_id === restaurante.id,
     ),
@@ -144,15 +138,12 @@ export function Precos() {
                   </p>
                 </div>
               </div>
-              {pendente ? (
-                <FichaPrecoPendente produto={p} canais={canaisVisiveis} />
-              ) : (
-                <div className="pricing-grid">
-                  {canaisVisiveis.map((c) => (
-                    <PrecoCard key={c.id} produto={p} canal={c} />
-                  ))}
-                </div>
-              )}
+              <div className="pricing-grid">
+                {pendente && <FichaPrecoPendente produto={p} canais={canaisVisiveis} />}
+                {canaisVisiveis.map((c) => (
+                  <PrecoCard key={c.id} produto={p} canal={c} fichaPendente={pendente} dna={dnaPrecificacao} insumos={insumos} />
+                ))}
+              </div>
             </section>
           ))}
           {!filtered.length && (
@@ -228,94 +219,88 @@ function FichaPrecoPendente({
   );
 }
 
-function PrecoCard({ produto, canal }: { produto: Produto; canal: Canal }) {
-  const { db, dna, atualizar, restaurante } = useSistema();
+function PrecoCard({ produto, canal, fichaPendente, dna, insumos }: {
+  produto: Produto;
+  canal: Canal;
+  fichaPendente: boolean;
+  dna: DNA;
+  insumos: Insumo[];
+}) {
+  const { db, atualizar } = useSistema();
   const registro = db.precos.find(
     (p) => p.produto_id === produto.id && p.canal_id === canal.id,
   );
   const precoAtual = registro?.valor ?? (escopoCanal(canal) === "Salão" ? produto.precoCardapio || null : null);
-  const [valor, setValor] = useState(() => precoAtual === null ? "" : (precoAtual / 100).toFixed(2).replace(".", ","));
-  const insumos = insumosMes(db, dna.competencia);
-  let entrada;
-  try {
-    entrada = entradaPreco(
-      dnaParaPrecificacao(db, dna),
-      canal,
-      produto,
-      insumos,
-      db.receitas,
-    );
-  } catch (e) {
-    const pendencias = pendenciasFicha(produto, insumos, db.receitas, canal);
-    return (
-      <div className="price-card price-card-error">
-        <h3>{canal.nome}</h3>
-        {pendencias.length ? (
-          <ListaPendenciasFicha pendencias={pendencias} limite={3} />
-        ) : (
-          <p className="negative">{(e as Error).message}</p>
-        )}
-        {registro && <p>Preço praticado: {dinheiro(registro.valor)}</p>}
-      </div>
-    );
-  }
+  const [edicao, setEdicao] = useState<string | null>(null);
+  const valor = edicao ?? (precoAtual === null ? "" : (precoAtual / 100).toFixed(2).replace(".", ","));
   const precoDigitado = /^\d+(?:[,.]\d+)?$/.test(valor) ? paraCentavos(valor) : null;
-  const result = calcularPrecoDNA(entrada),
-    margens = precoDigitado === null ? null : calcularMargens(entrada, precoDigitado),
-    abaixo = registro && result.viavel && registro.valor < result.precoMinimo;
+  let entrada;
+  let erro: string | undefined;
+  let pendencias: ReturnType<typeof pendenciasFicha> = [];
+  if (!fichaPendente) {
+    try {
+      entrada = entradaPreco(dna, canal, produto, insumos, db.receitas);
+    } catch (e) {
+      erro = (e as Error).message;
+      pendencias = pendenciasFicha(produto, insumos, db.receitas, canal);
+    }
+  }
+  const result = entrada ? calcularPrecoDNA(entrada) : null;
+  const margens = entrada && precoDigitado !== null ? calcularMargens(entrada, precoDigitado) : null;
+  const abaixo = registro && result?.viavel && registro.valor < result.precoMinimo;
+  const inviavel = result?.viavel === false;
+  const precoMinimo = result?.viavel ? dinheiro(result.precoMinimo) : inviavel ? "Inviável" : "—";
+
+  let situacao = "Informe o preço praticado";
+  if (!result) situacao = "Custo pendente";
+  else if (inviavel) situacao = "Inviável";
+  else if (abaixo) situacao = "Abaixo da meta";
+  else if (registro && margens) situacao = "Meta atendida";
+
   function save(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    atualizar((draft) => {
+    if (precoDigitado === null || precoDigitado <= 0) return;
+    const salvo = atualizar((draft) => {
       const i = draft.precos.findIndex(
-          (p) => p.produto_id === produto.id && p.canal_id === canal.id,
-        ),
-        preco = {
-          id: registro?.id ?? crypto.randomUUID(),
-          restaurante_id: restaurante.id,
+        (p) => p.produto_id === produto.id && p.canal_id === canal.id,
+      );
+      if (i < 0) {
+        draft.precos.push({
+          id: crypto.randomUUID(),
+          restaurante_id: produto.restaurante_id,
           produto_id: produto.id,
           canal_id: canal.id,
-          valor: paraCentavos(valor),
-        };
-      if (i < 0) draft.precos.push(preco);
-      else draft.precos[i] = preco;
+          valor: precoDigitado,
+        });
+      } else {
+        draft.precos[i].valor = precoDigitado;
+      }
     }, "Preço praticado salvo para este canal e competência.");
+    if (salvo) setEdicao(null);
   }
   return (
-    <div
-      className={`price-card ${!result.viavel || abaixo ? "price-danger" : ""}`}
-      data-dirty={precoDigitado !== precoAtual}
-    >
+    <div className={`price-card ${inviavel || abaixo ? "price-danger" : ""}`}>
       <div className="price-channel">
         <h3>{canal.nome}</h3>
-        <span className={`pill ${!result.viavel || abaixo ? "red" : ""}`}>
-          {!result.viavel
-            ? "Inviável"
-            : abaixo
-              ? "Abaixo da meta"
-              : registro && margens
-                ? "Meta atendida"
-                : "Informe o preço praticado"}
-        </span>
+        <span className={`pill ${inviavel || abaixo ? "red" : ""}`}>{situacao}</span>
       </div>
       <div className="compact-cost">
         <span>Custo / porção</span>
         <strong>
-          {dinheiro(
+          {entrada ? dinheiro(
             Number(entrada.cmvIngredientes) +
               (entrada.embalagem ?? 0) +
               (entrada.custoFixoUnidade ?? 0),
-          )}
+          ) : "—"}
         </strong>
       </div>
       <div className="compact-minimum">
         <span>Preço mínimo</span>
-        <strong>
-          {result.viavel ? dinheiro(result.precoMinimo) : "Inviável"}
-        </strong>
-        {!result.viavel && <p className="negative">{result.motivo}</p>}
+        <strong>{precoMinimo}</strong>
+        {result?.viavel === false && <p className="negative">{result.motivo}</p>}
       </div>
-      <form onSubmit={save} className="price-form">
-        <Field label="Preço praticado (R$)">
+      <form onSubmit={save} className="price-form" data-dirty={precoDigitado !== precoAtual}>
+        <Field label={`Preço · ${canal.nome} (R$)`}>
           <Numeric
             aria-label={`Preço praticado de ${produto.nome} em ${canal.nome}`}
             moeda
@@ -326,7 +311,7 @@ function PrecoCard({ produto, canal }: { produto: Produto; canal: Canal }) {
             required
             placeholder="0,00"
             value={valor}
-            onChange={(e) => setValor(e.target.value)}
+            onChange={(e) => setEdicao(e.target.value)}
           />
         </Field>
         <button
@@ -338,19 +323,24 @@ function PrecoCard({ produto, canal }: { produto: Produto; canal: Canal }) {
         </button>
       </form>
       <div className="compact-margin">
-        <span>Margem · meta {percentual(entrada.margem)}</span>
+        <span>{entrada ? `Margem · meta ${percentual(entrada.margem)}` : "Margem"}</span>
         <strong
           className={
-            margens
+            margens && entrada
               ? margens.margem < entrada.margem
                 ? "negative"
                 : "positive"
               : "muted"
           }
         >
-          {margens ? percentual(margens.margem) : "Informe o preço"}
+          {margens ? percentual(margens.margem) : "—"}
         </strong>
       </div>
+      {erro && (
+        <div className="price-warning">
+          {pendencias.length ? <ListaPendenciasFicha pendencias={pendencias} limite={3} /> : <p className="negative">{erro}</p>}
+        </div>
+      )}
       {abaixo && (
         <p className="negative price-warning">
           <AlertTriangle size={15} /> O preço praticado não alcança a meta do

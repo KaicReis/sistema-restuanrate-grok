@@ -213,7 +213,7 @@ export default function Sistema() {
     if (!atual.current || !month) return;
     if (
       document.querySelector('form[data-dirty="true"]') &&
-      !confirm("Há alterações não salvas no DNA. Sair assim mesmo?")
+      !confirm("Há alterações sem salvar. Sair assim mesmo?")
     )
       return;
     const mudarParaVisao = next !== id &&
@@ -323,7 +323,7 @@ export default function Sistema() {
   const ir = (p: Page, filter = "todos") => {
     if (
       document.querySelector('form[data-dirty="true"]') &&
-      !confirm("Há alterações não salvas no DNA. Sair assim mesmo?")
+      !confirm("Há alterações sem salvar. Sair assim mesmo?")
     )
       return;
     if (!paginasConsulta.has(p) && !prepararEdicao(id, mes)) return;
