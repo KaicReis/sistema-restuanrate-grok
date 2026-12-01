@@ -8,6 +8,7 @@ export interface Combo extends Registro {
   nome: string;
   canal: string;
   itens: { produto_id: string; quantidade: number }[];
+  escolha?: { quantidade: number; produto_ids: string[] };
   preco?: number;
   embalagem?: number;
   embalagens?: { insumo_id: string; quantidade: number }[];
@@ -26,7 +27,7 @@ export function cotarCombo(db: Database, combo: Combo, canal: Canal) {
     if (insumo.precoPendente) throw new Error(`Informe o custo de ${insumo.nome}.`);
     return total.plus(custoUnidadeUso(insumo, "un").times(item.quantidade));
   }, new Decimal(0));
-  const entradas = combo.itens.map(({ produto_id, quantidade }) => {
+  function cotarProduto(produto_id: string) {
     const produto = db.produtos.find((p) => p.id === produto_id && p.restaurante_id === combo.restaurante_id);
     if (!produto || produto.pendente) throw new Error(`Complete a ficha de ${produto?.nome ?? "um dos produtos"}.`);
     try {
@@ -38,11 +39,27 @@ export function cotarCombo(db: Database, combo: Combo, canal: Canal) {
       const avulso = db.precos.find((p) =>
         p.canal_id === canal.id && p.produto_id === produto_id && p.restaurante_id === combo.restaurante_id,
       )?.valor;
-      return { quantidade, avulso, entrada: entradaPreco(dna, canal, ficha, insumos, db.receitas) };
+      return { produto, avulso, entrada: entradaPreco(dna, canal, ficha, insumos, db.receitas) };
     } catch {
       throw new Error(`Revise os ingredientes e custos de ${produto.nome}.`);
     }
-  });
+  }
+  const entradas = combo.itens.map(({ produto_id, quantidade }) => ({ ...cotarProduto(produto_id), quantidade }));
+  let produtoReferencia: { id: string; nome: string } | undefined;
+  if (combo.escolha) {
+    const opcoes = combo.escolha.produto_ids.map(cotarProduto);
+    if (!opcoes.length) throw new Error("Adicione produtos à escolha do combo.");
+    // A embalagem própria do combo é comum a todas as escolhas.
+    const custoEfetivo = ({ entrada }: ReturnType<typeof cotarProduto>) => new Decimal(entrada.cmvIngredientes)
+      .plus(substituirEmbalagem ? 0 : (entrada.embalagem ?? 0));
+    const referencia = opcoes.reduce((maior, opcao) => custoEfetivo(opcao).gt(custoEfetivo(maior)) ? opcao : maior);
+    const avulso = opcoes.every((opcao) => opcao.avulso !== undefined)
+      ? Math.min(...opcoes.map((opcao) => opcao.avulso!))
+      : undefined;
+    entradas.push({ ...referencia, avulso, quantidade: combo.escolha.quantidade });
+    const { id, nome } = referencia.produto;
+    produtoReferencia = { id, nome };
+  }
   if (!entradas.length) throw new Error("Adicione produtos ao combo.");
   const soma = (campo: "cmvIngredientes" | "embalagem") => entradas.reduce(
     (total, { entrada, quantidade }) => total.plus(new Decimal(entrada[campo] ?? 0).times(quantidade)),
@@ -60,5 +77,6 @@ export function cotarCombo(db: Database, combo: Combo, canal: Canal) {
     custo: entrada.cmvIngredientes.plus(entrada.embalagem).plus(entrada.custoFixoUnidade ?? 0),
     minimo: calcularPrecoDNA(entrada),
     margem: combo.preco === undefined ? null : calcularMargens(entrada, combo.preco),
+    ...(produtoReferencia && { produtoReferencia }),
   };
 }

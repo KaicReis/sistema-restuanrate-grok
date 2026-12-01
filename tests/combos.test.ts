@@ -55,3 +55,76 @@ it("calcula quantidades, embalagem única e preço avulso do combo", () => {
   db.produtos[1].restaurante_id = "outra";
   expect(() => validarBackup(db)).toThrow();
 });
+
+function montarComboComEscolha() {
+  const restaurante_id = "bora";
+  const competencia = "2026-12";
+  const canal: Canal = { id: "salao", restaurante_id, competencia, nome: "Salão", taxas: [], custoUnidade: 25, embalagem: null };
+  const tabelas = [
+    { id: "chicken", nome: "Chicken", custo: 450, embalagem: 150, avulso: 1800 },
+    { id: "x-burguer", nome: "X Burguer 2.0", custo: 570, embalagem: 0, avulso: 1500 },
+    { id: "batata", nome: "Batata", custo: 100, embalagem: 0, avulso: 600 },
+    { id: "refri", nome: "Refrigerante em lata", custo: 550, embalagem: 0, avulso: 800 },
+  ];
+  const db: Database = {
+    version: 2, receitas: [], alugueis: [], restaurantes: [{ id: restaurante_id, nome: "Bora", regime: "Simples" }],
+    dnas: [{ ...novoDNA(restaurante_id, competencia), faturamento: 100_000 }], canais: [canal],
+    insumos: tabelas.map(({ id, nome, custo }) => ({ id, nome, restaurante_id, unidade: "un", quantidade: 1, preco: custo, rendimento: 100 })),
+    produtos: tabelas.map(({ id, nome, embalagem }) => ({
+      id, nome, restaurante_id, rendimento: 1, embalagem, itens: [{ insumo_id: id, quantidade: 1, perda: 0 }],
+    })),
+    precos: tabelas.map(({ id, avulso }) => ({ id, restaurante_id, produto_id: id, canal_id: canal.id, valor: avulso })),
+  };
+  const combo: Combo = {
+    id: "dupla", nome: "Bora Dupla", restaurante_id, canal: "Salão", preco: 3000,
+    itens: [{ produto_id: "batata", quantidade: 1 }, { produto_id: "refri", quantidade: 1 }],
+    escolha: { quantidade: 2, produto_ids: ["x-burguer", "chicken"] },
+  };
+  return { db, combo, canal };
+}
+
+it("permite repetir escolhas e protege custo, preço mínimo e margem com a opção mais cara", () => {
+  const { db, combo, canal } = montarComboComEscolha();
+  const cotacao = cotarCombo(db, combo, canal);
+
+  expect(cotacao.produtoReferencia).toEqual({ id: "chicken", nome: "Chicken" });
+  expect(cotacao.custo.toNumber()).toBe(1875);
+  expect(cotacao.minimo).toMatchObject({ viavel: true, precoMinimo: 3125 });
+  expect(cotacao.margem).toMatchObject({ margem: 0.275, contribuicao: 825 });
+  // Os preços avulsos seguem a combinação mais barata, independentemente do custo.
+  expect(cotacao.avulsos).toBe(4400);
+
+  const apenasEscolhas = cotarCombo(db, { ...combo, itens: [] }, canal);
+  expect(apenasEscolhas.custo.toNumber()).toBe(1225);
+  expect(apenasEscolhas.avulsos).toBe(3000);
+});
+
+it("aplica a embalagem da ficha na comparação e a desconsidera com embalagem do combo", () => {
+  const { db, combo, canal } = montarComboComEscolha();
+
+  const manual = cotarCombo(db, { ...combo, embalagem: 75 }, canal);
+  expect(manual.produtoReferencia?.id).toBe("x-burguer");
+  expect(manual.custo.toNumber()).toBe(1890);
+
+  db.insumos.push({
+    id: "papel", restaurante_id: "bora", nome: "Papel", categoria: "embalagem",
+    unidade: "un", quantidade: 1, preco: 175, rendimento: 100,
+  });
+  const chicken = db.produtos.find(({ id }) => id === "chicken")!;
+  chicken.itens.push({ insumo_id: "papel", quantidade: 1, perda: 0, canal: "Salão" });
+  expect(cotarCombo(db, combo, canal).custo.toNumber()).toBe(1925);
+  const vinculada = cotarCombo(db, { ...combo, embalagens: [{ insumo_id: "papel", quantidade: 1 }] }, canal);
+  expect(vinculada.produtoReferencia?.id).toBe("x-burguer");
+  expect(vinculada.custo.toNumber()).toBe(1990);
+});
+
+it("mantém a cotação sem preço avulso e indica qualquer opção cujo custo está pendente", () => {
+  const { db, combo, canal } = montarComboComEscolha();
+  db.precos = db.precos.filter(({ produto_id }) => produto_id !== "x-burguer");
+  expect(cotarCombo(db, combo, canal)).toMatchObject({
+    avulsos: null, minimo: { viavel: true }, margem: { margem: 0.275 },
+  });
+
+  db.insumos.find(({ id }) => id === "x-burguer")!.precoPendente = true;
+  expect(() => cotarCombo(db, combo, canal)).toThrow(/X Burguer 2\.0/);
+});

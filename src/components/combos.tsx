@@ -43,17 +43,29 @@ export function Combos() {
                   <span className="preparo-status is-ready">{canal?.nome ?? combo.canal}</span>
                 </div>
               </div>
-              <p>{combo.itens.map((item) => `${item.quantidade}× ${produtos.find((p) => p.id === item.produto_id)?.nome ?? "Produto indisponível"}`).join(" · ")}</p>
+              {combo.itens.length > 0 && <p>{combo.itens.map((item) => `${item.quantidade}× ${produtos.find((p) => p.id === item.produto_id)?.nome ?? "Produto indisponível"}`).join(" · ")}</p>}
+              {combo.escolha && (
+                <p>
+                  <strong>{combo.escolha.quantidade === 1 ? "Escolha 1 unidade" : `Escolha ${combo.escolha.quantidade} unidades`}</strong>
+                  {" · "}{combo.escolha.produto_ids.map((id) => produtos.find((p) => p.id === id)?.nome ?? "Produto indisponível").join(" ou ")}
+                </p>
+              )}
               {combo.embalagens?.length ? (
                 <p className="muted">{combo.embalagens.map((item) => `${item.quantidade}× ${db.insumos.find((i) => i.id === item.insumo_id)?.nome ?? "Embalagem indisponível"}`).join(" · ")}</p>
               ) : null}
               <dl className="preparo-metrics">
                 <div><dt>Custo direto</dt><dd>{cotacao ? dinheiro(cotacao.custo) : "Pendente"}</dd></div>
-                <div><dt>Preço mínimo</dt><dd>{cotacao?.minimo.viavel ? dinheiro(cotacao.minimo.precoMinimo) : "—"}</dd></div>
+                <div><dt>Preço mínimo</dt><dd>{cotacao ? (cotacao.minimo.viavel ? dinheiro(cotacao.minimo.precoMinimo) : "—") : "Pendente"}</dd></div>
                 <div><dt>Preço do combo</dt><dd>{combo.preco === undefined ? "—" : dinheiro(combo.preco)}</dd></div>
-                <div><dt>Margem estimada</dt><dd>{cotacao?.margem ? percentual(cotacao.margem.margem) : "—"}</dd></div>
+                <div><dt>Margem estimada</dt><dd>{cotacao?.margem ? percentual(cotacao.margem.margem) : combo.preco !== undefined && !cotacao ? "Pendente" : "—"}</dd></div>
               </dl>
-              {cotacao?.avulsos != null && <p className="muted">Itens vendidos separadamente neste canal · {dinheiro(cotacao.avulsos)}</p>}
+              {cotacao?.produtoReferencia && <p className="muted">O cálculo considera {cotacao.produtoReferencia.nome}, a opção de maior custo, em todas as unidades à escolha.</p>}
+              {cotacao && (cotacao.avulsos != null || combo.escolha) && (
+                <p className="muted">
+                  {combo.escolha ? "Menor total dos itens avulsos neste canal" : "Itens vendidos separadamente neste canal"}
+                  {" · "}{cotacao.avulsos == null ? "Pendente de preço avulso" : dinheiro(cotacao.avulsos)}
+                </p>
+              )}
               {aviso && <p className="muted">{aviso}</p>}
               <div className="preparo-card-footer">
                 <button type="button" className="button" onClick={() => setEditor(combo)}>Editar combo</button>
@@ -98,6 +110,8 @@ function ComboEditor({ combo, produtos, canais, gravar, fechar, excluir }: {
     { produto_id: "", quantidade: 1 },
     { produto_id: "", quantidade: 1 },
   ]);
+  const [temEscolha, setTemEscolha] = useState(Boolean(combo?.escolha));
+  const [escolha, setEscolha] = useState(combo?.escolha ?? { quantidade: 1, produto_ids: ["", ""] });
   const [embalagens, setEmbalagens] = useState(combo?.embalagens ?? []);
   const opcoesEmbalagem = insumosMes(db, mes)
     .filter((i) => i.restaurante_id === restaurante.id && insumoDeEmbalagem(i) && unidadesFicha(i).includes("un") &&
@@ -116,15 +130,23 @@ function ComboEditor({ combo, produtos, canais, gravar, fechar, excluir }: {
       const preco = formString(form, "preco");
       const embalagem = formString(form, "embalagem");
       if (!nome || !canal) throw new Error("Informe o nome e o canal.");
-      if (itens.reduce((total, item) => total + item.quantidade, 0) < 2 || itens.some((i) => !i.produto_id || !Number.isInteger(i.quantidade) || i.quantidade < 1 || i.quantidade > 100) ||
-          new Set(itens.map((i) => i.produto_id)).size !== itens.length)
-        throw new Error("Escolha os produtos e informe pelo menos duas unidades no total.");
+      const idsProdutos = new Set(produtos.map((produto) => produto.id));
+      if (itens.some((item) => !idsProdutos.has(item.produto_id) || !Number.isInteger(item.quantidade) || item.quantidade < 1 || item.quantidade > 100) ||
+          new Set(itens.map((item) => item.produto_id)).size !== itens.length)
+        throw new Error("Selecione produtos fixos distintos e informe as quantidades.");
+      if (temEscolha && (!Number.isInteger(escolha.quantidade) || escolha.quantidade < 1 || escolha.quantidade > 100 ||
+          escolha.produto_ids.length < 2 || escolha.produto_ids.length > 50 || escolha.produto_ids.some((id) => !idsProdutos.has(id)) ||
+          new Set(escolha.produto_ids).size !== escolha.produto_ids.length))
+        throw new Error("Informe a quantidade à escolha e selecione de 2 a 50 opções diferentes.");
+      const totalUnidades = itens.reduce((total, item) => total + item.quantidade, temEscolha ? escolha.quantidade : 0);
+      if (totalUnidades < 2) throw new Error("O combo precisa ter pelo menos duas unidades somando as fixas e as que o cliente escolhe.");
       if (embalagens.some((item) => !opcoesEmbalagem.some((i) => i.id === item.insumo_id) ||
           !Number.isInteger(item.quantidade) || item.quantidade < 1 || item.quantidade > 100) ||
           new Set(embalagens.map((item) => item.insumo_id)).size !== embalagens.length)
         throw new Error("Escolha cada embalagem do combo e informe a quantidade em unidades.");
       gravar({
         id: combo?.id ?? crypto.randomUUID(), restaurante_id: restaurante.id, nome, canal, itens,
+        ...(temEscolha ? { escolha } : {}),
         ...(preco ? { preco: paraCentavos(preco) } : {}),
         ...(embalagem ? { embalagem: paraCentavos(embalagem) } : {}),
         ...(embalagens.length ? { embalagens } : {}),
@@ -151,19 +173,62 @@ function ComboEditor({ combo, produtos, canais, gravar, fechar, excluir }: {
             <Numeric moeda name="embalagem" disabled={embalagens.length > 0} min={0} defaultValue={combo?.embalagem === undefined ? "" : combo.embalagem / 100} />
           </Field>
         </div>
-        <Panel title="Produtos do combo">
+        <Panel title="Escolha do cliente">
+          <label>
+            <input type="checkbox" checked={temEscolha} onChange={(e) => {
+              const ativo = e.target.checked;
+              setTemEscolha(ativo);
+              if (ativo) setItens((atuais) => atuais.filter((item) => item.produto_id));
+            }} />{" "}Permitir que o cliente escolha produtos
+          </label>
+          {temEscolha && (
+            <fieldset>
+              <legend>Opções de produto</legend>
+              <Field label="Quantas unidades o cliente escolhe?" hint="O cliente pode repetir a mesma opção.">
+                <input required type="number" min={1} max={100} value={escolha.quantidade || ""} onChange={(e) => {
+                  const quantidade = Number(e.target.value);
+                  setEscolha((atual) => ({ ...atual, quantidade }));
+                }} />
+              </Field>
+              {escolha.produto_ids.map((id, idx) => (
+                <div className="combo-item-row" key={idx}>
+                  <Field label={`Opção ${idx + 1}`}>
+                    <select required value={id} onChange={(e) => {
+                      const produtoId = e.target.value;
+                      setEscolha((atual) => ({ ...atual, produto_ids: atual.produto_ids.map((opcao, i) => i === idx ? produtoId : opcao) }));
+                    }}>
+                      <option value="">Selecione um produto</option>
+                      {id && !produtos.some((p) => p.id === id) && <option value={id}>Produto indisponível</option>}
+                      {produtos.filter((p) => p.id === id || !escolha.produto_ids.includes(p.id)).map((p) => <option value={p.id} key={p.id}>{p.nome}</option>)}
+                    </select>
+                  </Field>
+                  {escolha.produto_ids.length > 2 && (
+                    <button type="button" className="button" aria-label={`Remover opção ${idx + 1}`} onClick={() => setEscolha((atual) => ({
+                      ...atual, produto_ids: atual.produto_ids.filter((_, i) => i !== idx),
+                    }))}>Remover</button>
+                  )}
+                </div>
+              ))}
+              <button type="button" className="button" disabled={escolha.produto_ids.length >= Math.min(50, produtos.length)} onClick={() => setEscolha((atual) => ({
+                ...atual, produto_ids: [...atual.produto_ids, ""],
+              }))}>Adicionar opção</button>
+            </fieldset>
+          )}
+        </Panel>
+        <Panel title="Produtos fixos">
           {itens.map((item, idx) => (
             <div className="combo-item-row" key={idx}>
               <Field label="Produto">
                 <select required value={item.produto_id} onChange={(e) => alterar(idx, { produto_id: e.target.value })}>
                   <option value="">Selecione um produto</option>
+                  {item.produto_id && !produtos.some((p) => p.id === item.produto_id) && <option value={item.produto_id}>Produto indisponível</option>}
                   {produtos.filter((p) => p.id === item.produto_id || !itens.some((i) => i.produto_id === p.id)).map((p) => <option value={p.id} key={p.id}>{p.nome}</option>)}
                 </select>
               </Field>
               <Field label="Quantidade">
                 <input required type="number" min={1} max={100} value={item.quantidade || ""} onChange={(e) => alterar(idx, { quantidade: Number(e.target.value) })} />
               </Field>
-              <button type="button" className="button" aria-label={`Remover produto ${idx + 1}`} disabled={itens.length <= 1} onClick={() => setItens(itens.filter((_, i) => i !== idx))}>Remover</button>
+              <button type="button" className="button" aria-label={`Remover produto ${idx + 1}`} onClick={() => setItens(itens.filter((_, i) => i !== idx))}>Remover</button>
             </div>
           ))}
           <button type="button" className="button" disabled={itens.length >= 50} onClick={() => setItens([...itens, { produto_id: "", quantidade: 1 }])}>Adicionar produto</button>

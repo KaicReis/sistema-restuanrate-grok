@@ -283,13 +283,21 @@ export function validarBackup(value: unknown): Database {
             insumoDeEmbalagem(i) && unidadesFicha(i).includes("un"))) ||
         new Set(c.embalagens.map((item) => item.insumo_id)).size !== c.embalagens.length
       )) ||
-      !Array.isArray(c.itens) || c.itens.length < 1 || c.itens.length > 50 ||
+      (c.escolha !== undefined && (
+        !object(c.escolha) || !money(c.escolha.quantidade) ||
+        c.escolha.quantidade < 1 || c.escolha.quantidade > 100 ||
+        !Array.isArray(c.escolha.produto_ids) || c.escolha.produto_ids.length < 2 || c.escolha.produto_ids.length > 50 ||
+        new Set(c.escolha.produto_ids).size !== c.escolha.produto_ids.length ||
+        c.escolha.produto_ids.some((id) =>
+          !text(id) || !db.produtos.some((p) => p.id === id && p.restaurante_id === c.restaurante_id))
+      )) ||
+      !Array.isArray(c.itens) || c.itens.length > 50 ||
       c.itens.some((i) => !object(i) || !money(i.quantidade) || i.quantidade < 1 || i.quantidade > 100 ||
         !db.produtos.some((p) => p.id === i.produto_id && p.restaurante_id === c.restaurante_id)) ||
-      c.itens.reduce((total, item) => total + item.quantidade, 0) < 2 ||
+      c.itens.reduce((total, item) => total + item.quantidade, c.escolha?.quantidade ?? 0) < 2 ||
       new Set(c.itens.map((i) => i.produto_id)).size !== c.itens.length
     ) || new Set(db.combos.map((c) => c.id)).size !== db.combos.length
-  )) throw new Error("Combo inválido. Revise os produtos, embalagens e quantidades da operação.");
+  )) throw new Error("Combo inválido. Revise os produtos, as opções de escolha e as embalagens.");
   v3Schema.parse(db);
   const idsOperacoes = new Set(db.restaurantes
     .filter((r) => r.id !== "a-vila" && !r.grupo)
