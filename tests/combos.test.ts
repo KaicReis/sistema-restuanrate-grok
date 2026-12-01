@@ -14,7 +14,10 @@ it("calcula quantidades, embalagem única e preço avulso do combo", () => {
   });
   const db: Database = {
     version: 2, receitas: [], alugueis: [], restaurantes: [{ id: restaurante_id, nome: "Bora", regime: "Simples" }],
-    dnas: [{ ...novoDNA(restaurante_id, competencia), faturamento: 100_000 }],
+    dnas: [
+      { ...novoDNA(restaurante_id, competencia), faturamento: 100_000_000_000 },
+      { ...novoDNA(restaurante_id, "2026-10"), faturamento: 100_000, tipoFaturamento: "realizado" },
+    ],
     canais: [canal], insumos: [
       { id: "base", nome: "Base", restaurante_id, unidade: "un", quantidade: 1, preco: 400, rendimento: 100 },
       { id: "pote", nome: "Embalagem", restaurante_id, unidade: "un", quantidade: 1, preco: 100, rendimento: 100 },
@@ -31,13 +34,18 @@ it("calcula quantidades, embalagem única e preço avulso do combo", () => {
   db.combos = [combo];
   expect(validarBackup(db).combos).toEqual([combo]);
   const duplo = { ...combo, itens: [{ produto_id: "lanche", quantidade: 2 }] };
+  const cotar = (item: Combo) => cotarCombo(db, item, canal, "2026-12");
   expect(validarBackup({ ...db, combos: [duplo] }).combos).toEqual([duplo]);
-  expect(cotarCombo(db, duplo, canal).avulsos).toBe(2000);
-  const cotacao = cotarCombo(db, combo, canal);
+  expect(cotar(duplo).avulsos).toBe(2000);
+  const cotacao = cotar(combo);
   expect(cotacao.custo.toNumber()).toBe(1485);
   expect(cotacao.avulsos).toBe(3000);
   expect(cotacao.minimo.viavel).toBe(true);
-  expect(cotarCombo(db, { ...combo, embalagem: 60 }, canal).custo.toNumber()).toBe(1285);
+  expect(cotar({ ...combo, embalagem: 60 }).custo.toNumber()).toBe(1285);
+  const semHistorico = cotarCombo({ ...db, dnas: db.dnas.slice(0, 1) }, combo, canal, "2026-12");
+  expect(semHistorico.minimo.viavel).toBe(false);
+  expect(semHistorico.margem).toBeNull();
+  expect(semHistorico.contribuicao?.contribuicao).toBe(765);
   db.insumos.push(
     { id: "caixa", nome: "Caixa", categoria: "embalagem", restaurante_id, unidade: "un", quantidade: 50, preco: 13990, rendimento: 100 },
     { id: "papel", nome: "Papel acoplado", categoria: "embalagem", restaurante_id, unidade: "un", quantidade: 500, preco: 7960, rendimento: 100 },
@@ -47,11 +55,11 @@ it("calcula quantidades, embalagem única e preço avulso do combo", () => {
     embalagens: [{ insumo_id: "caixa", quantidade: 1 }, { insumo_id: "papel", quantidade: 2 }],
   };
   expect(validarBackup({ ...db, combos: [embalado] }).combos).toEqual([embalado]);
-  expect(cotarCombo(db, embalado, canal).custo.toNumber()).toBe(1536.64);
+  expect(cotar(embalado).custo.toNumber()).toBe(1536.64);
   expect(() => validarBackup({ ...db, combos: [{ ...embalado, embalagem: 60 }] })).toThrow(/Combo inválido/);
   expect(() => validarBackup({ ...db, combos: [{ ...combo, embalagens: [{ insumo_id: "base", quantidade: 1 }] }] })).toThrow(/Combo inválido/);
   db.produtos[1].pendente = true;
-  expect(() => cotarCombo(db, combo, canal)).toThrow(/batata/);
+  expect(() => cotar(combo)).toThrow(/batata/);
   db.produtos[1].restaurante_id = "outra";
   expect(() => validarBackup(db)).toThrow();
 });

@@ -1,6 +1,7 @@
 import Decimal from "decimal.js";
 import { dnaParaPrecificacao } from "./base-precificacao";
-import { calcularMargens, calcularPrecoDNA, custoUnidadeUso, entradaPreco, escopoCanal, insumoDeEmbalagem } from "./dna";
+import { calcularContribuicao, calcularMargens, calcularPrecoDNA, custoUnidadeUso, entradaPreco, escopoCanal, insumoDeEmbalagem } from "./dna";
+import { competenciaAtual } from "./storage/seed";
 import type { Canal, Database, Registro } from "./types";
 import { dnaComRateio, insumosMes } from "./v2";
 
@@ -13,10 +14,10 @@ export interface Combo extends Registro {
   embalagens?: { insumo_id: string; quantidade: number }[];
 }
 
-export function cotarCombo(db: Database, combo: Combo, canal: Canal) {
+export function cotarCombo(db: Database, combo: Combo, canal: Canal, mesAtual = competenciaAtual()) {
   if (canal.restaurante_id !== combo.restaurante_id || escopoCanal(canal) !== combo.canal)
     throw new Error("Canal do combo indisponível no mês.");
-  const dna = dnaParaPrecificacao(db, dnaComRateio(db, combo.restaurante_id, canal.competencia));
+  const dna = dnaParaPrecificacao(db, dnaComRateio(db, combo.restaurante_id, canal.competencia), mesAtual);
   const insumos = insumosMes(db, canal.competencia);
   const insumosEmbalagem = insumos.filter((i) => i.restaurante_id === combo.restaurante_id && insumoDeEmbalagem(i));
   const substituirEmbalagem = combo.embalagem !== undefined || Boolean(combo.embalagens?.length);
@@ -53,12 +54,15 @@ export function cotarCombo(db: Database, combo: Combo, canal: Canal) {
     cmvIngredientes: soma("cmvIngredientes"),
     embalagem: custoEmbalagem?.toNumber() ?? combo.embalagem ?? soma("embalagem").toNumber(),
   };
+  const margem = combo.preco === undefined ? null : calcularMargens(entrada, combo.preco);
   return {
     avulsos: entradas.every(({ avulso }) => avulso !== undefined)
       ? entradas.reduce((total, { avulso, quantidade }) => total + avulso! * quantidade, 0)
       : null,
     custo: entrada.cmvIngredientes.plus(entrada.embalagem).plus(entrada.custoFixoUnidade ?? 0),
     minimo: calcularPrecoDNA(entrada),
-    margem: combo.preco === undefined ? null : calcularMargens(entrada, combo.preco),
+    margem,
+    contribuicao: margem ?? (combo.preco === undefined ? null : calcularContribuicao(entrada, combo.preco)),
+    temBaseRealizada: entrada.faturamentoReferencia > 0,
   };
 }
