@@ -213,6 +213,20 @@
   flex-shrink: 0;
 }
 
+.pricing-workspace .pricing-pending-details {
+  flex-basis: 100%;
+}
+
+.pricing-workspace .pricing-pending-details summary {
+  width: fit-content;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.pricing-workspace .pricing-pending-details > .notice {
+  margin: 8px 0 0;
+}
+
 .pricing-workspace .price-card {
   grid-template-columns: minmax(110px, 0.9fr) minmax(95px, 0.8fr) minmax(
       110px,
