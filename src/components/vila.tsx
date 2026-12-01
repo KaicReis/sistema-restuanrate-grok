@@ -13,19 +13,22 @@ import {
 } from "@/lib/v2";
 import { dinheiro, percentual, paraCentavos } from "@/lib/dna";
 import { demonstrativo } from "@/lib/financeiro";
+import { aluguelVigente } from "@/lib/rateio";
 import { useSistema } from "./context";
-import { Field, Modal, Money, Panel, formNumber, formString } from "./ui";
+import { Field, Modal, Panel, formNumber, formString } from "./ui";
 import { Numeric } from "./numeric";
 import { VendasAnotai } from "./vendas-anotai";
 import { VendasEstimadasSetor } from "./vendas-estimadas-setor";
+
+const formatoCompetencia = new Intl.DateTimeFormat("pt-BR", { month: "long", year: "numeric", timeZone: "UTC" });
+const rotuloCompetencia = (mes: string) => formatoCompetencia.format(new Date(`${mes}-01T12:00:00Z`));
+
 export function Vila() {
   const { db, mes, atualizar, selecionar, ir } = useSistema(),
     [config, setConfig] = useState(false),
-    [regra, setRegra] = useState<"fixo" | "faturamento">(
-      db.alugueis?.find((a) => a.competencia === mes)?.regra ?? "faturamento",
-    );
+    [regra, setRegra] = useState<"fixo" | "faturamento">("faturamento");
   const c = consolidar(db, mes);
-  const aluguel = db.alugueis?.find((a) => a.competencia === mes);
+  const aluguel = aluguelVigente(db, mes);
   const { criterio } = rateioAluguel(db, mes);
   const participantes = operacoesDoAluguel(db);
   const receitaPorSetor = c.rows.reduce((total, r) => total + (r.receita ?? 0), 0);
@@ -260,27 +263,47 @@ export function Vila() {
               const f = new FormData(e.currentTarget);
               if (
                 atualizar((d) => {
-                  d.alugueis ??= [];
+                  const vigente = aluguelVigente(d, mes);
+                  const valor = paraCentavos(formString(f, "valor"));
+                  const percentuaisInformados = regra === "fixo"
+                    ? Object.fromEntries(participantes.map((r) => [r.id, formNumber(f, r.id)]))
+                    : undefined;
+                  const mantevePercentuais = !percentuaisInformados || participantes.every(
+                    ({ id }) => percentuaisInformados[id] === (vigente?.percentuais[id] ?? 0),
+                  );
+                  if (vigente && valor === vigente.valor && regra === vigente.regra && mantevePercentuais) return;
                   const a = {
                     competencia: mes,
-                    valor: paraCentavos(formString(f, "valor")),
+                    valor,
                     regra,
-                    percentuais: regra === "fixo"
-                      ? Object.fromEntries(participantes.map((r) => [r.id, formNumber(f, r.id)]))
-                      : aluguel?.percentuais ?? {},
+                    percentuais: mantevePercentuais ? { ...vigente?.percentuais } : percentuaisInformados,
                   };
+                  d.alugueis ??= [];
                   const idx = d.alugueis.findIndex(
                     (a) => a.competencia === mes,
                   );
                   if (idx < 0) d.alugueis.push(a);
                   else d.alugueis[idx] = a;
-                }, "Aluguel salvo e rateado nas operações.")
+                }, "Aluguel atualizado a partir da competência selecionada.")
               )
                 setConfig(false);
             }}
           >
-            <Field label="Aluguel do mês (R$)">
-              <Money name="valor" value={aluguel?.valor ?? 0} />
+            <p>
+              {aluguel && <>Valor e regra em vigor desde {rotuloCompetencia(aluguel.competencia)}. </>}
+              Alterações valem a partir de {rotuloCompetencia(mes)} até o próximo ajuste.
+            </p>
+            <Field label="Aluguel mensal (R$)">
+              <Numeric
+                name="valor"
+                moeda
+                min="0"
+                max="99999999999"
+                step="0.01"
+                placeholder="0,00"
+                defaultValue={aluguel ? aluguel.valor / 100 : undefined}
+                required
+              />
             </Field>
             <Field label="Regra">
               <select
@@ -309,7 +332,7 @@ export function Vila() {
               O rateio exclui Vinhos. Quando o faturamento realizado está incompleto,
               o rateio usa os percentuais cadastrados ou divide o aluguel em partes iguais.
             </p>
-            <button className="button primary">Aplicar rateio</button>
+            <button className="button primary">Salvar aluguel e rateio</button>
           </form>
         </Modal>
       )}

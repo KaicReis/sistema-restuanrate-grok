@@ -1,7 +1,7 @@
 import Decimal from "decimal.js";
-import { fixosOperacionais } from "./dna";
+import { fixosOperacionaisVigentes } from "./fixos";
 import type { Database } from "./types";
-import { operacoes, rateioAluguel, receitaAposAbatimentos } from "./rateio";
+import { aluguelVigente, operacoes, rateioAluguel, receitaAposAbatimentos } from "./rateio";
 import { faturamentoConsolidadoNoMes } from "./vendas-anotai";
 
 export interface FechamentoFinanceiro {
@@ -25,12 +25,13 @@ function baseMensal(db: Database, mes: string, id: string) {
     (operacao) => grupo || operacao.id === id,
   );
   const { valores: rateios, criterio } = rateioAluguel(db, mes);
-  const totalAluguel = db.alugueis?.find((a) => a.competencia === mes)?.valor ?? 0;
+  const totalAluguel = aluguelVigente(db, mes)?.valor ?? 0;
   return {
     aluguel: grupo ? totalAluguel : (rateios[id] ?? 0),
     aluguelProvisorio: !grupo && rateios[id] > 0 && (criterio === "fixo-provisorio" || criterio === "igual-provisorio"),
     faturamentoConsolidado: grupo ? faturamentoConsolidadoNoMes(db, mes) : null,
     linhas: operacoesSelecionadas.map((operacao) => ({
+      id: operacao.id,
       dna: db.dnas.find(
         (d) => d.restaurante_id === operacao.id && d.competencia === mes,
       ),
@@ -78,12 +79,9 @@ export function baseEquilibrio(db: Database, mes: string, id: string) {
   const fixosRealizados = somarCompleto([dre.fixos, dre.aluguel]);
   const fixosReferencia = somarCompleto([
     somarCompleto(
-      base.linhas.map(({ fechamento, dna }) =>
-        fechamento?.fixos ??
-        (dna?.fixos.some((fixo) => fixo.natureza === "operacional")
-          ? fixosOperacionais(dna)
-          : null),
-      ),
+      base.linhas.map(({ fechamento, id }) =>
+        fechamento?.fixos ?? fixosOperacionaisVigentes(db, id, mes)?.fixos
+          .reduce((total, fixo) => total + fixo.valor, 0)),
     ),
     dre.aluguel,
   ]);

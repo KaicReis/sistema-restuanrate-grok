@@ -49,6 +49,32 @@ describe("relatórios da Vila", () => {
     expect(grupo.setores.map((r) => r.fixos)).toEqual([6250, 6250]);
   });
 
+  it("carrega os fixos e o aluguel vigentes no relatório e conserva uma configuração zerada", () => {
+    const db = base();
+    db.alugueis = [{ competencia: mes, valor: 6000, regra: "fixo", percentuais: { bora: 100 } }];
+    db.dnas = [
+      {
+        ...novoDNA("bora", mes),
+        fixos: [{ id: "luz", categoria: "Energia", descricao: "Luz", valor: 4000, natureza: "operacional" }],
+      },
+      { ...novoDNA("bora", "2026-03"), fixosConfigurados: true },
+    ];
+    const relatorio = montarRelatorio(db, "2026-03", "bora", 3);
+    expect(relatorio.serie.map(({ fixos }) => fixos)).toEqual([10000, 10000, 6000]);
+    expect(relatorio.categorias).toEqual([{ nome: "Aluguel", valor: 6000 }]);
+    db.alugueis.push({ competencia: "2026-04", valor: 0, regra: "faturamento", percentuais: {} });
+    expect(montarRelatorio(db, "2026-04", "bora", 3).atual.fixos).toBe(0);
+  });
+
+  it("preserva um aluguel herdado no grupo mesmo quando não há operação para recebê-lo", () => {
+    const db = base();
+    db.restaurantes = [{ id: "a-vila", nome: "A Vila", regime: "Simples", grupo: true }];
+    db.alugueis = [{ competencia: mes, valor: 12500, regra: "faturamento", percentuais: {} }];
+    const grupo = montarRelatorio(db, "2026-02", "a-vila", 3);
+    expect(grupo.atual).toMatchObject({ fixos: 12500, aluguelSemRateio: 12500 });
+    expect(grupo.categorias).toEqual([{ nome: "Aluguel sem rateio", valor: 12500 }]);
+  });
+
   it("separa compras registradas do DRE, conserva zeros e sinaliza fechamento incompleto", () => {
     const db = base();
     db.insumos = [{

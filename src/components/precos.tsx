@@ -1,7 +1,9 @@
 "use client";
 import { preparoPendente } from "./readiness";
 import { insumosMes } from "@/lib/v2";
-import { dnaParaPrecificacao } from "@/lib/base-precificacao";
+import { baseEfetivaPrecificacao } from "@/lib/base-precificacao";
+import { fixosOperacionaisVigentes } from "@/lib/fixos";
+import { competenciaAtual } from "@/lib/storage/seed";
 import { BasePrecificacao } from "./base-precificacao";
 import { ListaPendenciasFicha } from "./pendencias-ficha";
 import { Numeric } from "./numeric";
@@ -10,6 +12,7 @@ import { AlertTriangle, Check, Search, TrendingUp } from "lucide-react";
 import type { Canal, DNA, Insumo, Produto } from "@/lib/types";
 import { pendenciasFicha } from "@/lib/pendencias-ficha";
 import {
+  calcularContribuicao,
   calcularMargens,
   calcularPrecoDNA,
   dinheiro,
@@ -31,7 +34,12 @@ export function Precos() {
     [canalId, setCanal] = useState("todos"),
     [search, setSearch] = useState(""),
     [status, setStatus] = useState<(typeof filtros)[number]["id"]>("todos");
-  const dnaPrecificacao = dnaParaPrecificacao(db, dna);
+  const base = baseEfetivaPrecificacao(db, restaurante.id, mes, competenciaAtual());
+  const dnaPrecificacao = { ...dna, faturamento: base?.valor ?? 0 };
+  const fixosVigentes = fixosOperacionaisVigentes(db, restaurante.id, mes);
+  const fixosInformados = !!fixosVigentes || dna.fixos.some(({ id }) => id === "rateio-aluguel");
+  const baseEstimada = (base?.modo === "automatica" || base?.modo === "media") &&
+    base.meses.some(({ fonte }) => fonte.startsWith("estimativa") || fonte === "substituido");
   const insumos = insumosMes(db, mes);
   const produtos = db.produtos.filter(
       (p) => p.restaurante_id === restaurante.id,
@@ -59,7 +67,12 @@ export function Precos() {
     );
   return (
     <div className="pricing-workspace">
-      <BasePrecificacao />
+      <BasePrecificacao base={base} />
+      {!fixosInformados && (
+        <div className="notice warning">
+          Cadastre os custos fixos operacionais no DNA para fechar o preço mínimo e a margem gerencial.
+        </div>
+      )}
       <div className="pricing-filters">
         <div className="section-toolbar">
           <label className="search">
@@ -141,7 +154,10 @@ export function Precos() {
               <div className="pricing-grid">
                 {pendente && <FichaPrecoPendente produto={p} canais={canaisVisiveis} />}
                 {canaisVisiveis.map((c) => (
-                  <PrecoCard key={c.id} produto={p} canal={c} fichaPendente={pendente} dna={dnaPrecificacao} insumos={insumos} />
+                  <PrecoCard
+                    key={c.id} produto={p} canal={c} fichaPendente={pendente} dna={dnaPrecificacao} insumos={insumos}
+                    fixosInformados={fixosInformados} baseEstimada={baseEstimada}
+                  />
                 ))}
               </div>
             </section>
@@ -157,16 +173,16 @@ export function Precos() {
       <details className="formula-note">
         <summary>Como o preço mínimo é calculado</summary>
         <p>
-          O preço mínimo é arredondado para cima ao centavo. A margem projetada
-          considera os fixos uma única vez.
+          O preço mínimo é arredondado para cima ao centavo. O percentual de fixos divide os custos mensais
+          da operação, incluindo a parcela do aluguel, pelo faturamento mensal de referência da operação.
         </p>
         <code>
           PV = (CMV ingredientes + embalagem aplicada + custo/unidade) ÷ (1 −
           fixos% − variáveis% − impostos% − margem%)
         </code>
         <p>
-          Margem de contribuição cobre os custos fixos e o lucro. A margem
-          líquida gerencial desconta a proporção de fixos do DNA.
+          A contribuição desconta o custo direto, as taxas e o imposto. A meta se aplica à margem gerencial,
+          que também desconta o rateio dos fixos.
         </p>
       </details>
     </div>
@@ -219,12 +235,14 @@ function FichaPrecoPendente({
   );
 }
 
-function PrecoCard({ produto, canal, fichaPendente, dna, insumos }: {
+function PrecoCard({ produto, canal, fichaPendente, dna, insumos, fixosInformados, baseEstimada }: {
   produto: Produto;
   canal: Canal;
   fichaPendente: boolean;
   dna: DNA;
   insumos: Insumo[];
+  fixosInformados: boolean;
+  baseEstimada: boolean;
 }) {
   const { db, atualizar } = useSistema();
   const registro = db.precos.find(
@@ -245,17 +263,31 @@ function PrecoCard({ produto, canal, fichaPendente, dna, insumos }: {
       pendencias = pendenciasFicha(produto, insumos, db.receitas, canal);
     }
   }
-  const result = entrada ? calcularPrecoDNA(entrada) : null;
-  const margens = entrada && precoDigitado !== null ? calcularMargens(entrada, precoDigitado) : null;
-  const abaixo = registro && result?.viavel && registro.valor < result.precoMinimo;
+  const baseDisponivel = dna.faturamento > 0;
+  const result = entrada && fixosInformados && baseDisponivel ? calcularPrecoDNA(entrada) : null;
+  const precoPositivo = precoDigitado !== null && precoDigitado > 0;
+  const contrib = entrada && precoPositivo ? calcularContribuicao(entrada, precoDigitado) : null;
+  const margens = result && entrada && precoPositivo ? calcularMargens(entrada, precoDigitado) : null;
+  const abaixo = precoPositivo && result?.viavel && precoDigitado < result.precoMinimo;
   const inviavel = result?.viavel === false;
+  const simulacao = edicao !== null && precoDigitado !== precoAtual;
   const precoMinimo = result?.viavel ? dinheiro(result.precoMinimo) : inviavel ? "Inviável" : "—";
 
   let situacao = "Informe o preço praticado";
-  if (!result) situacao = "Custo pendente";
-  else if (inviavel) situacao = "Inviável";
-  else if (abaixo) situacao = "Abaixo da meta";
-  else if (registro && margens) situacao = "Meta atendida";
+  let situacaoClasse = "pricing-status-pending";
+  if (!entrada) situacao = "Custo da ficha pendente";
+  else if (!fixosInformados) situacao = "Fixos pendentes";
+  else if (!baseDisponivel) situacao = "Base de vendas pendente";
+  else if (inviavel) {
+    situacao = baseEstimada ? "Inviável na estimativa" : "Meta inviável";
+    situacaoClasse = "red";
+  } else if (abaixo) {
+    situacao = "Abaixo da meta";
+    situacaoClasse = "red";
+  } else if (margens) {
+    situacao = baseEstimada ? "Resultado provisório" : simulacao ? "Meta na simulação" : "Meta atendida";
+    if (!baseEstimada && !simulacao) situacaoClasse = "";
+  }
 
   function save(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -282,10 +314,10 @@ function PrecoCard({ produto, canal, fichaPendente, dna, insumos }: {
     <div className={`price-card ${inviavel || abaixo ? "price-danger" : ""}`}>
       <div className="price-channel">
         <h3>{canal.nome}</h3>
-        <span className={`pill ${inviavel || abaixo ? "red" : ""}`}>{situacao}</span>
+        <span className={`pill ${situacaoClasse}`}>{situacao}</span>
       </div>
       <div className="compact-cost">
-        <span>Custo / porção</span>
+        <span>Custo direto / porção</span>
         <strong>
           {entrada ? dinheiro(
             Number(entrada.cmvIngredientes) +
@@ -295,7 +327,7 @@ function PrecoCard({ produto, canal, fichaPendente, dna, insumos }: {
         </strong>
       </div>
       <div className="compact-minimum">
-        <span>Preço mínimo</span>
+        <span>{baseEstimada ? "Preço mínimo estimado" : "Preço mínimo"}</span>
         <strong>{precoMinimo}</strong>
         {result?.viavel === false && <p className="negative">{result.motivo}</p>}
       </div>
@@ -323,31 +355,33 @@ function PrecoCard({ produto, canal, fichaPendente, dna, insumos }: {
         </button>
       </form>
       <div className="compact-margin">
-        <span>{entrada ? `Margem · meta ${percentual(entrada.margem)}` : "Margem"}</span>
-        <strong
-          className={
-            margens && entrada
-              ? margens.margem < entrada.margem
-                ? "negative"
-                : "positive"
-              : "muted"
-          }
-        >
+        <span>{entrada ? `Margem gerencial · meta ${percentual(entrada.margem)}` : "Margem gerencial"}</span>
+        <strong className={margens ? (abaixo || inviavel ? "negative" : situacaoClasse ? "" : "positive") : "muted"}>
           {margens ? percentual(margens.margem) : "—"}
         </strong>
+        {contrib && precoPositivo && (
+          <span>Antes dos fixos <b>{percentual(contrib.div(precoDigitado).toNumber())}</b></span>
+        )}
       </div>
+      {entrada && (
+        <details className="pricing-calculation">
+          <summary>Ver taxas e rateio dos fixos</summary>
+          <dl>
+            <div><dt>Taxas do canal</dt><dd>{percentual(entrada.variaveis)}</dd></div>
+            <div><dt>Imposto</dt><dd>{percentual(entrada.impostos)}</dd></div>
+            <div><dt>Fixos mensais com aluguel rateado</dt><dd>{fixosInformados ? dinheiro(entrada.custosFixosOperacionais) : "Pendentes"}</dd></div>
+            <div><dt>Faturamento mensal de referência</dt><dd>{baseDisponivel ? dinheiro(entrada.faturamentoReferencia) : "Pendente"}</dd></div>
+            <div><dt>Fixos sobre as vendas</dt><dd>{result ? percentual(entrada.custosFixosOperacionais / entrada.faturamentoReferencia) : "—"}</dd></div>
+          </dl>
+          {baseEstimada && <p className="muted">O cálculo usa estimativas de vendas. Confira os meses e a cobertura na base de faturamento acima.</p>}
+        </details>
+      )}
       {erro && (
         <div className="price-warning">
           {pendencias.length ? <ListaPendenciasFicha pendencias={pendencias} limite={3} /> : <p className="negative">{erro}</p>}
         </div>
       )}
-      {abaixo && (
-        <p className="negative price-warning">
-          <AlertTriangle size={15} /> O preço praticado não alcança a meta do
-          DNA.
-        </p>
-      )}
-      {registro?.valor === 0 && (
+      {precoDigitado === 0 && (
         <p className="negative">
           Informe um preço maior que zero para calcular as margens.
         </p>

@@ -21,6 +21,7 @@ export interface DNA extends Registro {
   faturamento: number;
   tipoFaturamento: "meta" | "realizado";
   fixos: CustoFixo[];
+  fixosConfigurados?: boolean;
   imposto: number;
   margem: number;
   historico?: boolean;

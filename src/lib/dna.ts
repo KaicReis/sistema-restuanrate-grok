@@ -258,25 +258,29 @@ export function entradaPreco(
     custoFixoUnidade: canal.custoUnidade,
   };
 }
-export function calcularMargens(e: EntradaDNA, preco: number) {
-  if (!Number.isFinite(preco) || preco <= 0 || e.faturamentoReferencia <= 0)
-    return null;
-  const p = new Decimal(preco),
-    custo = new Decimal(e.cmvIngredientes)
-      .plus(e.embalagem ?? 0)
-      .plus(e.custoFixoUnidade ?? 0);
-  const contribuicao = p
+export function calcularContribuicao(e: EntradaDNA, preco: number) {
+  if (!Number.isFinite(preco) || preco <= 0) return null;
+  const p = new Decimal(preco);
+  const custo = new Decimal(e.cmvIngredientes)
+    .plus(e.embalagem ?? 0)
+    .plus(e.custoFixoUnidade ?? 0);
+  return p
     .minus(custo)
     .minus(p.times(new Decimal(e.variaveis).plus(e.impostos)));
+}
+export function calcularMargens(e: EntradaDNA, preco: number) {
+  if (e.faturamentoReferencia <= 0) return null;
+  const contribuicao = calcularContribuicao(e, preco);
+  if (!contribuicao) return null;
+  const contribuicaoPercentual = contribuicao.div(preco);
   return {
-    margem: contribuicao
-      .div(p)
+    margem: contribuicaoPercentual
       .minus(
         new Decimal(e.custosFixosOperacionais).div(e.faturamentoReferencia),
       )
       .toNumber(),
     contribuicao: contribuicao.toNumber(),
-    contribuicaoPercentual: contribuicao.div(p).toNumber(),
+    contribuicaoPercentual: contribuicaoPercentual.toNumber(),
   };
 }
 export function dnaDaCompetencia(
