@@ -28,9 +28,9 @@ import {
   paraCentavos,
   taxaCanal,
 } from "@/lib/dna";
-import { historicoVila, novosCanais } from "@/lib/storage/seed";
+import { competenciaAtual, historicoVila, novosCanais } from "@/lib/storage/seed";
 import type { CustoFixo } from "@/lib/types";
-import { dnaParaPrecificacao } from "@/lib/base-precificacao";
+import { baseEfetivaPrecificacao, dnaParaPrecificacao } from "@/lib/base-precificacao";
 import { useSistema } from "./context";
 import { VendasEstimadasSetor } from "./vendas-estimadas-setor";
 import { Field, Money, Panel, Modal, formNumber, formString } from "./ui";
@@ -42,7 +42,8 @@ export function Overview() {
   );
   const canal = canais.find((c) => c.id === canalId) ?? canais[0];
   const fixos = fixosOperacionais(dna);
-  const faturamentoPrecificacao = dnaParaPrecificacao(db, dna).faturamento;
+  const base = baseEfetivaPrecificacao(db, restaurante.id, dna.competencia, competenciaAtual());
+  const faturamentoPrecificacao = base?.valor ?? 0;
   const result = calcularPrecoDNA({
     faturamentoReferencia: faturamentoPrecificacao,
     custosFixosOperacionais: fixos,
@@ -106,7 +107,7 @@ export function Overview() {
           <Stat
             label="Base de faturamento para precificação"
             value={faturamentoPrecificacao ? dinheiro(faturamentoPrecificacao) : "Não informado"}
-            note={db.basesPrecificacao?.some((base) => base.restaurante_id === restaurante.id && base.modo !== "mensal") ? "Base fixa da operação" : "Referência do DNA do mês"}
+            note={base?.modo === "automatica" ? "Média dos meses encerrados com dados" : base ? "Referência salva da operação" : "Aguardando dados de vendas"}
             icon={<CircleDollarSign />}
           />
           <Stat
@@ -179,10 +180,10 @@ export function Overview() {
                 <p>
                   {faturamentoPrecificacao
                     ? "Revise faturamento, despesas ou taxas para calcular quanto sobra para o custo direto."
-                    : "Informe o faturamento e as despesas para ver como cada R$ 100 são distribuídos."}
+                    : "Confira as vendas usadas na base de precificação para ver como cada R$ 100 são distribuídos."}
                 </p>
-                <button type="button" className="text-button" onClick={() => ir("dna")}>
-                  Ajustar DNA
+                <button type="button" className="text-button" onClick={() => ir(faturamentoPrecificacao ? "dna" : "precos")}>
+                  {faturamentoPrecificacao ? "Ajustar DNA" : "Ver base de faturamento"}
                 </button>
               </div>
             </div>
@@ -208,10 +209,10 @@ export function Overview() {
         <div className="overview-checklist">
           {[
             {
-              title: "DNA do mês",
-              text: "Receita, despesas e meta de margem",
+              title: "Base de faturamento",
+              text: "Vendas dos meses encerrados",
               done: faturamentoPrecificacao > 0,
-              page: "dna" as const,
+              page: "precos" as const,
             },
             {
               title: "Insumos",
@@ -689,6 +690,7 @@ export function DNAEditor() {
 }
 function OverviewIndicators() {
   const { dna, db, restaurante } = useSistema();
+  const faturamentoPrecificacao = dnaParaPrecificacao(db, dna).faturamento;
   return (
     <div className="channel-indicators">
       {db.canais
@@ -698,7 +700,6 @@ function OverviewIndicators() {
             c.competencia === dna.competencia,
         )
         .map((c) => {
-          const faturamentoPrecificacao = dnaParaPrecificacao(db, dna).faturamento;
           const r = calcularPrecoDNA({
             faturamentoReferencia: faturamentoPrecificacao,
             custosFixosOperacionais: fixosOperacionais(dna),

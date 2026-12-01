@@ -14,7 +14,8 @@ it("calcula quantidades, embalagem única e preço avulso do combo", () => {
   });
   const db: Database = {
     version: 2, receitas: [], alugueis: [], restaurantes: [{ id: restaurante_id, nome: "Bora", regime: "Simples" }],
-    dnas: [{ ...novoDNA(restaurante_id, competencia), faturamento: 100_000 }],
+    dnas: [novoDNA(restaurante_id, competencia)],
+    basesPrecificacao: [{ restaurante_id, modo: "manual", valor: 100_000 }],
     canais: [canal], insumos: [
       { id: "base", nome: "Base", restaurante_id, unidade: "un", quantidade: 1, preco: 400, rendimento: 100 },
       { id: "pote", nome: "Embalagem", restaurante_id, unidade: "un", quantidade: 1, preco: 100, rendimento: 100 },
@@ -68,7 +69,8 @@ function montarComboComEscolha() {
   ];
   const db: Database = {
     version: 2, receitas: [], alugueis: [], restaurantes: [{ id: restaurante_id, nome: "Bora", regime: "Simples" }],
-    dnas: [{ ...novoDNA(restaurante_id, competencia), faturamento: 100_000 }], canais: [canal],
+    dnas: [novoDNA(restaurante_id, competencia)], canais: [canal],
+    basesPrecificacao: [{ restaurante_id, modo: "manual", valor: 100_000 }],
     insumos: tabelas.map(({ id, nome, custo }) => ({ id, nome, restaurante_id, unidade: "un", quantidade: 1, preco: custo, rendimento: 100 })),
     produtos: tabelas.map(({ id, nome, embalagem }) => ({
       id, nome, restaurante_id, rendimento: 1, embalagem, itens: [{ insumo_id: id, quantidade: 1, perda: 0 }],
