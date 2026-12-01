@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import Decimal from "decimal.js";
 import {
+  calcularContribuicao,
   calcularCMV,
   calcularMargens,
   calcularPrecoDNA,
@@ -236,6 +237,17 @@ describe("DNA financeiro", () => {
   });
   it("preço zero não permite calcular margem", () =>
     expect(calcularMargens(entrada, 0)).toBeNull());
+  it("mantém a contribuição do adicional mesmo sem histórico para ratear fixos", () => {
+    const semBase = {
+      ...entrada, faturamentoReferencia: 0, custosFixosOperacionais: 609655,
+      cmvIngredientes: 843.5, variaveis: 0.055, impostos: 0.1,
+    };
+    expect(calcularMargens(semBase, 1200)).toBeNull();
+    expect(calcularPrecoDNA(semBase).viavel).toBe(false);
+    expect(calcularContribuicao(semBase, 1200)).toEqual({
+      contribuicao: 170.5, contribuicaoPercentual: 0.14208333333333334,
+    });
+  });
   it("bloqueia mistura de restaurantes e competências", () => {
     expect(() =>
       entradaPreco(dna, { ...canal, restaurante_id: "outro" }, produto, [

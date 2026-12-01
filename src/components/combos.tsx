@@ -31,7 +31,8 @@ export function Combos() {
           try {
             if (!canal) throw new Error("Cadastre este canal na competência selecionada.");
             cotacao = cotarCombo(db, combo, canal);
-            if (!cotacao.minimo.viavel) aviso = cotacao.minimo.motivo;
+            if (!cotacao.minimo.viavel) aviso = cotacao.temBaseRealizada
+              ? cotacao.minimo.motivo : "Histórico realizado insuficiente para projetar a margem líquida.";
           } catch (e) {
             aviso = (e as Error).message;
           }
@@ -51,7 +52,11 @@ export function Combos() {
                 <div><dt>Custo direto</dt><dd>{cotacao ? dinheiro(cotacao.custo) : "Pendente"}</dd></div>
                 <div><dt>Preço mínimo</dt><dd>{cotacao?.minimo.viavel ? dinheiro(cotacao.minimo.precoMinimo) : "—"}</dd></div>
                 <div><dt>Preço do combo</dt><dd>{combo.preco === undefined ? "—" : dinheiro(combo.preco)}</dd></div>
-                <div><dt>Margem estimada</dt><dd>{cotacao?.margem ? percentual(cotacao.margem.margem) : "—"}</dd></div>
+                <div><dt>Margem líquida projetada</dt><dd>{cotacao?.margem ? percentual(cotacao.margem.margem) : "—"}</dd></div>
+                {cotacao?.contribuicao && <div>
+                  <dt>Contribuição antes dos fixos</dt>
+                  <dd>{dinheiro(cotacao.contribuicao.contribuicao)} · {percentual(cotacao.contribuicao.contribuicaoPercentual)}</dd>
+                </div>}
               </dl>
               {cotacao?.avulsos != null && <p className="muted">Itens vendidos separadamente neste canal · {dinheiro(cotacao.avulsos)}</p>}
               {aviso && <p className="muted">{aviso}</p>}

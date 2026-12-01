@@ -2,12 +2,14 @@
 import { preparoPendente } from "./readiness";
 import { insumosMes } from "@/lib/v2";
 import { dnaParaPrecificacao } from "@/lib/base-precificacao";
+import { competenciaAtual } from "@/lib/storage/seed";
 import { BasePrecificacao } from "./base-precificacao";
 import { Numeric } from "./numeric";
 import { useState } from "react";
 import { AlertTriangle, Check, Search, TrendingUp } from "lucide-react";
-import type { Canal, Produto } from "@/lib/types";
+import type { Canal, DNA, Produto } from "@/lib/types";
 import {
+  calcularContribuicao,
   calcularMargens,
   calcularPrecoDNA,
   dinheiro,
@@ -22,10 +24,10 @@ import { Empty, Field } from "./ui";
 const filtros = [
   { id: "todos", rotulo: "Todos" },
   { id: "pendentes", rotulo: "Fichas pendentes" },
-  { id: "prontos", rotulo: "Prontos para precificar" },
+  { id: "prontos", rotulo: "Fichas com custo calculável" },
 ] as const;
 export function Precos() {
-  const { db, restaurante, mes, ir } = useSistema(),
+  const { db, restaurante, mes, ir, dna } = useSistema(),
     [canalId, setCanal] = useState(
       () =>
         db.canais.find(
@@ -61,6 +63,7 @@ export function Precos() {
         produto.nome.toLocaleLowerCase("pt-BR").includes(busca) &&
         (status === "todos" || pendente === (status === "pendentes")),
     );
+  const dnaPrecificacao = dnaParaPrecificacao(db, dna, competenciaAtual());
   return (
     <div className="pricing-workspace">
       <BasePrecificacao />
@@ -159,7 +162,7 @@ export function Precos() {
               ) : (
                 <div className="pricing-grid">
                   {canaisVisiveis.map((c) => (
-                    <PrecoCard key={c.id} produto={p} canal={c} />
+                    <PrecoCard key={c.id} produto={p} canal={c} dna={dnaPrecificacao} />
                   ))}
                 </div>
               )}
@@ -185,14 +188,15 @@ export function Precos() {
         </code>
         <p>
           Margem de contribuição cobre os custos fixos e o lucro. A margem
-          líquida gerencial desconta a proporção de fixos do DNA.
+          líquida gerencial desconta a proporção de fixos sobre a média mensal
+          das vendas realizadas da operação nos últimos 12 meses encerrados.
         </p>
       </details>
     </div>
   );
 }
-function PrecoCard({ produto, canal }: { produto: Produto; canal: Canal }) {
-  const { db, dna, atualizar, restaurante } = useSistema();
+function PrecoCard({ produto, canal, dna }: { produto: Produto; canal: Canal; dna: DNA }) {
+  const { db, atualizar, restaurante } = useSistema();
   const registro = db.precos.find(
     (p) => p.produto_id === produto.id && p.canal_id === canal.id,
   );
@@ -201,7 +205,7 @@ function PrecoCard({ produto, canal }: { produto: Produto; canal: Canal }) {
   let entrada;
   try {
     entrada = entradaPreco(
-      dnaParaPrecificacao(db, dna),
+      dna,
       canal,
       produto,
       insumosMes(db, dna.competencia),
@@ -218,9 +222,12 @@ function PrecoCard({ produto, canal }: { produto: Produto; canal: Canal }) {
     );
   }
   const precoDigitado = /^\d+(?:[,.]\d+)?$/.test(valor) ? paraCentavos(valor) : null;
+  const temBase = entrada.faturamentoReferencia > 0;
   const result = calcularPrecoDNA(entrada),
     margens = precoDigitado === null ? null : calcularMargens(entrada, precoDigitado),
-    abaixo = registro && result.viavel && registro.valor < result.precoMinimo;
+    contribuicao = margens ?? (precoDigitado === null ? null : calcularContribuicao(entrada, precoDigitado)),
+    abaixo = precoDigitado !== null && precoDigitado > 0 && result.viavel && precoDigitado < result.precoMinimo,
+    inviavel = temBase && !result.viavel;
   function save(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     atualizar((draft) => {
@@ -240,17 +247,19 @@ function PrecoCard({ produto, canal }: { produto: Produto; canal: Canal }) {
   }
   return (
     <div
-      className={`price-card ${!result.viavel || abaixo ? "price-danger" : ""}`}
+      className={`price-card ${inviavel || abaixo ? "price-danger" : ""}`}
       data-dirty={precoDigitado !== precoAtual}
     >
       <div className="price-channel">
         <h3>{canal.nome}</h3>
-        <span className={`pill ${!result.viavel || abaixo ? "red" : ""}`}>
-          {!result.viavel
+        <span className={`pill ${inviavel || abaixo ? "red" : ""}`}>
+          {!temBase
+            ? "Histórico insuficiente"
+            : !result.viavel
             ? "Inviável"
             : abaixo
               ? "Abaixo da meta"
-              : registro && margens
+              : margens
                 ? "Meta atendida"
                 : "Informe o preço praticado"}
         </span>
@@ -268,9 +277,9 @@ function PrecoCard({ produto, canal }: { produto: Produto; canal: Canal }) {
       <div className="compact-minimum">
         <span>Preço mínimo</span>
         <strong>
-          {result.viavel ? dinheiro(result.precoMinimo) : "Inviável"}
+          {result.viavel ? dinheiro(result.precoMinimo) : temBase ? "Inviável" : "—"}
         </strong>
-        {!result.viavel && <p className="negative">{result.motivo}</p>}
+        {inviavel && !result.viavel && <p className="negative">{result.motivo}</p>}
       </div>
       <form onSubmit={save} className="price-form">
         <Field label="Preço praticado (R$)">
@@ -296,7 +305,7 @@ function PrecoCard({ produto, canal }: { produto: Produto; canal: Canal }) {
         </button>
       </form>
       <div className="compact-margin">
-        <span>Margem · meta {percentual(entrada.margem)}</span>
+        <span>Margem líquida projetada · meta {percentual(entrada.margem)}</span>
         <strong
           className={
             margens
@@ -306,8 +315,11 @@ function PrecoCard({ produto, canal }: { produto: Produto; canal: Canal }) {
               : "muted"
           }
         >
-          {margens ? percentual(margens.margem) : "Informe o preço"}
+          {margens ? percentual(margens.margem) : temBase ? "Informe o preço" : "—"}
         </strong>
+        {contribuicao && <small>
+          Contribuição antes dos fixos · {dinheiro(contribuicao.contribuicao)} ({percentual(contribuicao.contribuicaoPercentual)})
+        </small>}
       </div>
       {abaixo && (
         <p className="negative price-warning">

@@ -5,7 +5,7 @@ import {
   entradaPreco,
   fixosOperacionais,
 } from "./dna";
-import { novoDNA } from "./storage/seed";
+import { competenciaAtual, novoDNA } from "./storage/seed";
 import { calcularEquilibrio, demonstrativo } from "./financeiro";
 import { operacoes, rateioAluguel, ratear } from "./rateio";
 
@@ -69,16 +69,19 @@ export function consolidar(db: Database, mes: string) {
       ? [`${r.nome}: margem abaixo da meta do DNA.`] : [],
   );
   const insumos = insumosMes(db, mes);
+  const mesAtual = competenciaAtual();
+  const bases = new Map(rows.map((r) => [r.id, dnaParaPrecificacao(db, dnaComRateio(db, r.id, mes), mesAtual)]));
   for (const p of db.precos) {
     const c = db.canais.find(
         (c) => c.id === p.canal_id && c.competencia === mes,
       ),
-      produto = db.produtos.find((x) => x.id === p.produto_id);
-    if (!c || !produto || !rows.some((r) => r.id === p.restaurante_id))
+      produto = db.produtos.find((x) => x.id === p.produto_id),
+      dna = bases.get(p.restaurante_id);
+    if (!c || !produto || !dna)
       continue;
     try {
       const e = entradaPreco(
-          dnaParaPrecificacao(db, dnaComRateio(db, p.restaurante_id, mes)),
+          dna,
           c,
           produto,
           insumos,
