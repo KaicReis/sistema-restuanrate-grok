@@ -41,6 +41,7 @@ import {
 } from "@/lib/dna";
 import { insumosMes } from "@/lib/v2";
 import { compraDeReferencia, referenciaDaLinha } from "@/lib/purchases";
+import { pendenciasFicha } from "@/lib/pendencias-ficha";
 import { normalizarPrecoInsumo, type PrecoInsumo } from "@/lib/relatorio-insumos";
 import { useSistema } from "./context";
 import {
@@ -54,6 +55,7 @@ import {
   formString,
 } from "./ui";
 import { preparoPendente } from "./readiness";
+import { ListaPendenciasFicha } from "./pendencias-ficha";
 import { Numeric } from "./numeric";
 
 const moedaInsumo = new Intl.NumberFormat("pt-BR", {
@@ -757,10 +759,15 @@ function PreparoModal({
   save: (p: Produto | ReceitaCasa) => void;
   remove: () => void;
 }) {
+  const receita = record && "unidade" in record ? record : null;
   const { db, restaurante, mes } = useSistema(),
     [itens, setItens] = useState<ItemFicha[]>(
       structuredClone(record?.itens ?? []),
     ),
+    [nome, setNome] = useState(record?.nome ?? ""),
+    [rendimento, setRendimento] = useState(record?.rendimento ?? 1),
+    [unidadeRendimento, setUnidadeRendimento] = useState<Unidade>(receita?.unidade ?? "g"),
+    [perda, setPerda] = useState(receita?.perda ?? 0),
     [busca, setBusca] = useState(""),
     [error, setError] = useState("");
   const insumos = insumosMes(db, mes).filter(
@@ -769,6 +776,22 @@ function PreparoModal({
     receitas = (db.receitas ?? []).filter(
       (r) => r.restaurante_id === restaurante.id && r.id !== record?.id,
     );
+  const rascunho = {
+    id: record?.id ?? "",
+    restaurante_id: restaurante.id,
+    nome: nome.trim() || (casa ? "Receita da casa" : "Ficha técnica"),
+    itens,
+    rendimento,
+    pendente: record?.pendente,
+  };
+  const pendencias = pendenciasFicha(
+    casa
+      ? { ...rascunho, unidade: unidadeRendimento, perda }
+      : { ...rascunho, embalagem: (record as Produto | null)?.embalagem ?? 0 },
+    insumos,
+    db.receitas ?? [],
+  );
+  const temItensPorCanal = !casa && itens.some((item) => item.canal);
   const options = [
     ...insumos.filter((i) => !insumoArquivado(i)).map((i) => ({
       id: i.id,
@@ -844,8 +867,15 @@ function PreparoModal({
             {error}
           </p>
         )}
+        <div aria-live="polite">
+          <ListaPendenciasFicha
+            pendencias={pendencias}
+            descricao={temItensPorCanal ? "A lista considera os itens de todos os canais da ficha." : undefined}
+            limite={5}
+          />
+        </div>
         <Field label="Nome">
-          <input name="nome" required defaultValue={record?.nome} />
+          <input name="nome" required defaultValue={record?.nome} onChange={(e) => setNome(e.target.value)} />
         </Field>
         <div className="form-grid">
           <Field
@@ -856,6 +886,7 @@ function PreparoModal({
               min="0.000001"
               required
               defaultValue={record?.rendimento ?? 1}
+              onChange={(e) => setRendimento(e.target.value ? Number(e.target.value) : NaN)}
             />
           </Field>
           {casa ? (
@@ -863,7 +894,8 @@ function PreparoModal({
               <Field label="Unidade de rendimento">
                 <select
                   name="unidade"
-                  defaultValue={(record as ReceitaCasa)?.unidade ?? "g"}
+                  defaultValue={receita?.unidade ?? "g"}
+                  onChange={(e) => setUnidadeRendimento(e.target.value as Unidade)}
                 >
                   {["g", "kg", "ml", "L", "un"].map((u) => (
                     <option key={u}>{u}</option>
@@ -876,12 +908,16 @@ function PreparoModal({
                   required
                   min="0"
                   max="99.9999"
-                  defaultValue={(record as ReceitaCasa)?.perda ?? 0}
+                  defaultValue={receita?.perda ?? 0}
+                  onChange={(e) => setPerda(e.target.value ? Number(e.target.value) : NaN)}
                 />
               </Field>
             </>
           ) : (
-            <Field label="Embalagem separada por porção (R$)">
+            <Field
+              label="Embalagem separada por porção (R$)"
+              hint="Este valor é usado quando o canal está sem um valor próprio e a ficha do canal está sem um insumo de embalagem."
+            >
               <Money
                 name="embalagem"
                 value={(record as Produto)?.embalagem ?? 0}

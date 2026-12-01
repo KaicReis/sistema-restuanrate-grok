@@ -3,10 +3,12 @@ import { preparoPendente } from "./readiness";
 import { insumosMes } from "@/lib/v2";
 import { dnaParaPrecificacao } from "@/lib/base-precificacao";
 import { BasePrecificacao } from "./base-precificacao";
+import { ListaPendenciasFicha } from "./pendencias-ficha";
 import { Numeric } from "./numeric";
 import { useState } from "react";
 import { AlertTriangle, Check, Search, TrendingUp } from "lucide-react";
 import type { Canal, Produto } from "@/lib/types";
+import { pendenciasFicha } from "@/lib/pendencias-ficha";
 import {
   calcularMargens,
   calcularPrecoDNA,
@@ -143,19 +145,7 @@ export function Precos() {
                 </div>
               </div>
               {pendente ? (
-                <div className="notice warning pricing-pending">
-                  <span>
-                    <AlertTriangle size={18} aria-hidden="true" /> Confira a
-                    composição, as quantidades e o preço dos insumos.
-                  </span>
-                  <button
-                    type="button"
-                    className="button"
-                    onClick={() => ir("fichas", "pendentes")}
-                  >
-                    Completar ficha
-                  </button>
-                </div>
+                <FichaPrecoPendente produto={p} canais={canaisVisiveis} />
               ) : (
                 <div className="pricing-grid">
                   {canaisVisiveis.map((c) => (
@@ -191,6 +181,53 @@ export function Precos() {
     </div>
   );
 }
+
+function FichaPrecoPendente({
+  produto,
+  canais,
+}: {
+  produto: Produto;
+  canais: Canal[];
+}) {
+  const { db, mes, ir } = useSistema();
+  const insumos = insumosMes(db, mes);
+  const porPendencia = new Map<
+    string,
+    { canais: string[]; pendencias: ReturnType<typeof pendenciasFicha> }
+  >();
+  for (const canal of canais) {
+    const pendencias = pendenciasFicha(produto, insumos, db.receitas, canal);
+    const chave = JSON.stringify(pendencias);
+    const grupo = porPendencia.get(chave);
+    if (grupo) grupo.canais.push(canal.nome);
+    else porPendencia.set(chave, { canais: [canal.nome], pendencias });
+  }
+  const grupos = Array.from(porPendencia.values());
+
+  return (
+    <div className="notice warning pricing-pending">
+      <span>
+        <AlertTriangle size={18} aria-hidden="true" /> Ficha com pendências de custo
+      </span>
+      <button type="button" className="button" onClick={() => ir("fichas", "pendentes")}>
+        Completar ficha
+      </button>
+      {grupos.some(({ pendencias }) => pendencias.length > 0) && (
+        <details className="pricing-pending-details">
+          <summary>Ver o que falta</summary>
+          {grupos.map((grupo) => (
+            <ListaPendenciasFicha
+              key={grupo.canais.join(", ")}
+              pendencias={grupo.pendencias}
+              titulo={grupos.length === 1 ? undefined : grupo.canais.join(", ")}
+            />
+          ))}
+        </details>
+      )}
+    </div>
+  );
+}
+
 function PrecoCard({ produto, canal }: { produto: Produto; canal: Canal }) {
   const { db, dna, atualizar, restaurante } = useSistema();
   const registro = db.precos.find(
@@ -198,21 +235,26 @@ function PrecoCard({ produto, canal }: { produto: Produto; canal: Canal }) {
   );
   const precoAtual = registro?.valor ?? (escopoCanal(canal) === "Salão" ? produto.precoCardapio || null : null);
   const [valor, setValor] = useState(() => precoAtual === null ? "" : (precoAtual / 100).toFixed(2).replace(".", ","));
+  const insumos = insumosMes(db, dna.competencia);
   let entrada;
   try {
     entrada = entradaPreco(
       dnaParaPrecificacao(db, dna),
       canal,
       produto,
-      insumosMes(db, dna.competencia),
+      insumos,
       db.receitas,
     );
   } catch (e) {
+    const pendencias = pendenciasFicha(produto, insumos, db.receitas, canal);
     return (
       <div className="price-card price-card-error">
         <h3>{canal.nome}</h3>
-        <p className="negative">{(e as Error).message}</p>
-        <p>Complete a ficha e os preços dos insumos antes de precificar.</p>
+        {pendencias.length ? (
+          <ListaPendenciasFicha pendencias={pendencias} limite={3} />
+        ) : (
+          <p className="negative">{(e as Error).message}</p>
+        )}
         {registro && <p>Preço praticado: {dinheiro(registro.valor)}</p>}
       </div>
     );
