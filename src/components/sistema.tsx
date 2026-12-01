@@ -35,7 +35,7 @@ import {
 import type { Database } from "@/lib/types";
 import { migrar } from "@/lib/storage/migrate";
 import { repositorio, validarBackup } from "@/lib/storage";
-import { competenciaAtual, novosCanais, novoDNA } from "@/lib/storage/seed";
+import { competenciaAtual, novosCanais, novoDNA, preencherPrecosCardapio } from "@/lib/storage/seed";
 import { Context, type Page } from "./context";
 import { Overview, DNAEditor } from "./dna";
 import { Canais, Restaurantes } from "./cadastros";
@@ -43,7 +43,6 @@ import { Vila } from "./vila";
 import { Relatorios } from "./relatorios";
 import { FaturamentoMatriz } from "./faturamento-matriz";
 import { dnaComRateio } from "@/lib/v2";
-import { escopoCanal } from "@/lib/dna";
 import { Insumos, Fichas, Receitas } from "./producao";
 import { Combos } from "./combos";
 import { Precos } from "./precos";
@@ -104,29 +103,7 @@ function preparar(db: Database, id: string, mes: string) {
     !db.canais.some((c) => c.restaurante_id === id && c.competencia === mes)
   )
     db.canais.push(...novosCanais(id, mes));
-  if (id !== "a-vila") {
-    const salao = db.canais.find(
-      (c) =>
-        c.restaurante_id === id && c.competencia === mes && escopoCanal(c) === "Salão",
-    );
-    if (salao && mes >= "2026-11")
-      for (const p of db.produtos.filter(
-        (p) => p.restaurante_id === id && p.precoCardapio !== undefined,
-      )) {
-        if (
-          !db.precos.some(
-            (v) => v.produto_id === p.id && v.canal_id === salao.id,
-          )
-        )
-          db.precos.push({
-            id: crypto.randomUUID(),
-            restaurante_id: id,
-            produto_id: p.id,
-            canal_id: salao.id,
-            valor: p.precoCardapio!,
-          });
-      }
-  }
+  preencherPrecosCardapio(db, id, mes);
   return db;
 }
 export default function Sistema() {

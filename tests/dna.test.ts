@@ -9,6 +9,7 @@ import {
   entradaPreco,
   fixosOperacionais,
   paraCentavos,
+  precoCardapioNoCanal,
 } from "../src/lib/dna";
 import type { Canal, DNA, Insumo, Produto } from "../src/lib/types";
 const entrada = {
@@ -63,6 +64,18 @@ const produto: Produto = {
   itens: [{ insumo_id: "i", quantidade: 1, perda: 0 }],
   embalagem: 0,
 };
+it("usa o preço do cardápio apenas no escopo de origem e mantém o padrão de Salão", () => {
+  const salao = { nome: "Atendimento na mesa", escopo: "Salão" };
+  const delivery = { nome: "Entrega da casa", escopo: "Delivery próprio" };
+  const precoLegado = { precoCardapio: 4500 };
+  const precoDelivery = { ...precoLegado, precoCardapioCanal: "Delivery próprio" };
+
+  expect(precoCardapioNoCanal(precoLegado, salao)).toBe(4500);
+  expect(precoCardapioNoCanal(precoLegado, delivery)).toBeUndefined();
+  expect(precoCardapioNoCanal(precoDelivery, salao)).toBeUndefined();
+  expect(precoCardapioNoCanal(precoDelivery, delivery)).toBe(4500);
+  expect(precoCardapioNoCanal(precoDelivery, { nome: "Aplicativo" })).toBeUndefined();
+});
 describe("DNA financeiro", () => {
   it("confere o exemplo: PV 59,17, markup 4,167 e CMV máximo 24%", () => {
     const r = calcularPrecoDNA(entrada);

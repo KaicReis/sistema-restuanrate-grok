@@ -3657,6 +3657,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 9000,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "4 Joy, 3 Niguiri, 3 Sashimis, 2 Gunkan, 2 Uramakis, 2 Hossomakis e 5 Hot · No catálogo Anota AI de 05/11/2026 (texto da imagem no gestor), os combinados Taípe, Trancoso, Caraíva e Quadrado 'acompanham salmão, atum, peixe-branco, polvo, camarão e ovas de peixe'. Essa frase NÃO está impressa neste PDF; entra só como nota. O PDF também não detalha o peixe de cada peça. · Confirmar ficha e quantidades."
     },
     {
@@ -3668,6 +3669,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 17790,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "6 Joy, 5 Niguiri, 5 Sashimis, 5 Gunkan,5 Uramakis, 4 Hossomakis e 10 Hot · No catálogo Anota AI de 05/11/2026 (texto da imagem no gestor), os combinados Taípe, Trancoso, Caraíva e Quadrado 'acompanham salmão, atum, peixe-branco, polvo, camarão e ovas de peixe'. Essa frase NÃO está impressa neste PDF; entra só como nota. O PDF também não detalha o peixe de cada peça. · Confirmar ficha e quantidades."
     },
     {
@@ -3679,6 +3681,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 27000,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "8 Joy, 6 Niguiri, 7 Sashimis, 6 Gunkan, 10 Uramakis, 8 Hossomakis e 15 Hot · No catálogo Anota AI de 05/11/2026 (texto da imagem no gestor), os combinados Taípe, Trancoso, Caraíva e Quadrado 'acompanham salmão, atum, peixe-branco, polvo, camarão e ovas de peixe'. Essa frase NÃO está impressa neste PDF; entra só como nota. O PDF também não detalha o peixe de cada peça. · Confirmar ficha e quantidades."
     },
     {
@@ -3690,6 +3693,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 37300,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "8 Gunkan, 10 Uramaki, 8 Hossomaki, 10 joy, 8 Niguiri, 9 Sashimis e 25 Hot · No catálogo Anota AI de 05/11/2026 (texto da imagem no gestor), os combinados Taípe, Trancoso, Caraíva e Quadrado 'acompanham salmão, atum, peixe-branco, polvo, camarão e ovas de peixe'. Essa frase NÃO está impressa neste PDF; entra só como nota. O PDF também não detalha o peixe de cada peça. · Confirmar ficha e quantidades."
     },
     {
@@ -3701,6 +3705,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 6500,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "5 Dragon Orange, 4 Joy maçaricados e 3 Niguiri maçaricados · O PDF não descreve o recheio do Dragon Orange nem o peixe do joy/niguiri maçaricado. · Confirmar ficha e quantidades."
     },
     {
@@ -3712,6 +3717,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 8990,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "4 Joy, 3 Niguiri, 4 Hosso shitake, 4 Uramaki Califórnia e 5 Hot shitaki · Combinado anunciado como vegano, mas inclui Uramaki Califórnia, que em geral leva kani (não vegano). Confirmar a receita vegana do Califórnia e dos Joy/Niguiri deste combo. O PDF escreve 'shitake' e 'shitaki'. · Confirmar ficha e quantidades."
     },
     {
@@ -3723,6 +3729,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 4100,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "Salmão, Atum ou Peixe branco · O nome 'Philadelphia' sugere cream cheese, mas o PDF não o escreve. 'Sem arroz tem adicional de R$ 10,00' aparece visualmente sob o Temaki Hot; confirmar se vale também para o Philadelphia. · Confirmar ficha e quantidades."
     },
     {
@@ -3734,6 +3741,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 4100,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "Salmão, Atum ou Peixe branco · Mesmo item do PDF, opção atum. Cream cheese não está escrito. · Confirmar ficha e quantidades."
     },
     {
@@ -3745,6 +3753,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 4100,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "Salmão, Atum ou Peixe branco · Mesmo item do PDF, opção peixe branco. Qual espécie? Cream cheese não está escrito. · Confirmar ficha e quantidades."
     },
     {
@@ -3756,6 +3765,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 4600,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "Sem arroz tem adicional de R$10,00 · O PDF não descreve o recheio do Temaki Hot (salmão, cream cheese, empanado?). · Confirmar ficha e quantidades."
     },
     {
@@ -3767,6 +3777,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 1000,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "Sem arroz tem adicional de R$10,00 · Adicional impresso sob o Temaki Hot. Confirmar se também vale para o Philadelphia. · Confirmar ficha e quantidades."
     },
     {
@@ -3778,6 +3789,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 3300,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "Confirmar ficha e quantidades."
     },
     {
@@ -3789,6 +3801,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 3300,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "O PDF não informa a espécie do peixe branco. · Confirmar ficha e quantidades."
     },
     {
@@ -3800,6 +3813,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 3300,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "Confirmar ficha e quantidades."
     },
     {
@@ -3811,6 +3825,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 3300,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "Sem descrição no PDF. No catálogo Anota AI de 05/11/2026: 'Polvo, Mix de Peixes e Ovas'. Essa descrição não está neste PDF. · Confirmar ficha e quantidades."
     },
     {
@@ -3822,6 +3837,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 3490,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "O PDF não diz qual peixe é maçaricado (em geral salmão; confirmar). · Confirmar ficha e quantidades."
     },
     {
@@ -3833,6 +3849,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 3490,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "O PDF não descreve o recheio/cobertura vegana. · Confirmar ficha e quantidades."
     },
     {
@@ -3844,6 +3861,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 4200,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "Confirmar ficha e quantidades."
     },
     {
@@ -3855,6 +3873,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 4200,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "Confirmar ficha e quantidades."
     },
     {
@@ -3866,6 +3885,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 4200,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "O PDF não informa a espécie do peixe branco. Também não diz se leva cream cheese, ovas ou outro topping. · Confirmar ficha e quantidades."
     },
     {
@@ -3877,6 +3897,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 4400,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "Confirmar ficha e quantidades."
     },
     {
@@ -3888,6 +3909,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 4400,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "Confirmar ficha e quantidades."
     },
     {
@@ -3899,6 +3921,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 4400,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "O PDF não informa a espécie do peixe branco. · Confirmar ficha e quantidades."
     },
     {
@@ -3910,6 +3933,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 4800,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "Sashimi não usa arroz; só o peixe (e normalmente gengibre/wasabi/shoyu de acompanhamento). · Confirmar ficha e quantidades."
     },
     {
@@ -3921,6 +3945,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 4800,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "Confirmar ficha e quantidades."
     },
     {
@@ -3932,6 +3957,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 4800,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "O PDF não informa a espécie do peixe branco. · Confirmar ficha e quantidades."
     },
     {
@@ -3943,6 +3969,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 3300,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "O PDF não descreve o formato nem os outros ingredientes do Joy (cream cheese, nori, etc.). · Confirmar ficha e quantidades."
     },
     {
@@ -3954,6 +3981,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 3300,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "O PDF não descreve o formato nem os outros ingredientes do Joy (cream cheese, nori, etc.). · Confirmar ficha e quantidades."
     },
     {
@@ -3965,6 +3993,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 3490,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "O PDF não descreve os ingredientes do Joy vegano. · Confirmar ficha e quantidades."
     },
     {
@@ -3976,6 +4005,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 3490,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "O PDF não diz qual peixe é maçaricado. · Confirmar ficha e quantidades."
     },
     {
@@ -3987,6 +4017,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 3700,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "Confirmar ficha e quantidades."
     },
     {
@@ -3998,6 +4029,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 5100,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "Sem descrição neste PDF. No catálogo Anota AI de 05/11/2026: 'enrolado com o arroz para fora, envolto em gergelim branco e preto, Cream Chesse e recheado com salmão'. · Confirmar ficha e quantidades."
     },
     {
@@ -4009,6 +4041,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 5100,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "Sem descrição neste PDF. No catálogo Anota AI de 05/11/2026: 'arroz para fora, envolto em gergelim preto e branco, Cream Cheese e recheado com Atum fresco'. · Confirmar ficha e quantidades."
     },
     {
@@ -4020,6 +4053,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 5100,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "O PDF não descreve o recheio (kani, pepino, manga/abacate, cream cheese? é comum, mas não está escrito). Também aparece no combinado vegano Espelho — confirmar versão vegana. · Confirmar ficha e quantidades."
     },
     {
@@ -4031,6 +4065,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 6300,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "O PDF não descreve os demais ingredientes (cream cheese, gergelim etc.). · Confirmar ficha e quantidades."
     },
     {
@@ -4042,6 +4077,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 5900,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "O PDF não descreve o recheio nem o molho 'orange'. Confirmar com Kaic. · Confirmar ficha e quantidades."
     },
     {
@@ -4053,6 +4089,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 5200,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "O PDF não descreve o recheio. O nome sugere salmão e cream cheese, empanado e frito; confirmar. · Confirmar ficha e quantidades."
     },
     {
@@ -4064,6 +4101,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 6400,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "O PDF não descreve os demais ingredientes. · Confirmar ficha e quantidades."
     },
     {
@@ -4075,6 +4113,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 4100,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "O PDF não descreve o recheio da Hot Ball (costuma ser cream cheese, às vezes com salmão; confirmar). Pode não levar arroz. · Confirmar ficha e quantidades."
     },
     {
@@ -4086,6 +4125,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 5690,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "Verificar opções no link · O PDF não lista as opções de base, proteínas e acompanhamentos. É preciso o link ou a lista da casa. · Confirmar ficha e quantidades."
     },
     {
@@ -4097,6 +4137,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 3800,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "O PDF escreve 'ONIGUIRI' (grafia Onigiri). Não descreve se leva nori, cream cheese ou outro recheio além do salmão. · Confirmar ficha e quantidades."
     },
     {
@@ -4108,6 +4149,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 5200,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "O PDF não descreve o recheio completo nem se a massa é feita na casa. · Confirmar ficha e quantidades."
     },
     {
@@ -4119,6 +4161,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 5200,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "Confirmar ficha e quantidades."
     },
     {
@@ -4130,6 +4173,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 5200,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "O PDF não lista quais legumes. · Confirmar ficha e quantidades."
     },
     {
@@ -4141,6 +4185,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 1500,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "O PDF não descreve os demais recheios (cream cheese, cebolinha etc.). · Confirmar ficha e quantidades."
     },
     {
@@ -4152,6 +4197,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 1500,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "O nome clássico sugere queijo e goiabada, mas o PDF não escreve os ingredientes. · Confirmar ficha e quantidades."
     },
     {
@@ -4163,6 +4209,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 1500,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "Confirmar ficha e quantidades."
     },
     {
@@ -4174,6 +4221,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 490,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "Confirmar ficha e quantidades."
     },
     {
@@ -4185,6 +4233,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 490,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "Em geral é comprado pronto (pasta ou pó). Confirmar se há preparo na casa. · Confirmar ficha e quantidades."
     },
     {
@@ -4196,6 +4245,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 490,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "Confirmar se o gari é feito na casa ou comprado pronto. · Confirmar ficha e quantidades."
     },
     {
@@ -4207,6 +4257,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 8900,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "Ao Molho Branco · No salão do catálogo Anota AI o item aparece como 'Spaguetti de Camarão Ao Molho Branco'. Confirmar o tipo de massa. · Confirmar ficha e quantidades."
     },
     {
@@ -4218,6 +4269,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 5500,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "O PDF não diz se leva proteína nem o tipo de massa. · Confirmar ficha e quantidades."
     },
     {
@@ -4229,6 +4281,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 8700,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "O PDF e o catálogo Anota AI usam a sigla 'VM' sem explicar. Hipótese (confirmar): tamanho/calibre médio, ou 'vermelho médio'. Não inventar quantidade. · Confirmar ficha e quantidades."
     },
     {
@@ -4240,6 +4293,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 2900,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "Confirmar ficha e quantidades."
     },
     {
@@ -4251,6 +4305,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 2700,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "Confirmar ficha e quantidades."
     },
     {
@@ -4262,6 +4317,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 7800,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "O PDF não diz se é empanada, à milanesa ou apenas frita. · Confirmar ficha e quantidades."
     },
     {
@@ -4273,6 +4329,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 8800,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "O PDF não informa a espécie nem o tipo de preparo (empanada?). · Confirmar ficha e quantidades."
     },
     {
@@ -4284,6 +4341,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 11500,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "Sigla 'VG' sem explicação. Hipótese (confirmar): tamanho/calibre grande, ou 'vermelho grande'. É o petisco mais caro da seção. · Confirmar ficha e quantidades."
     },
     {
@@ -4295,6 +4353,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 8900,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "Aipim e Queijo coalho · Confirmar ficha e quantidades."
     },
     {
@@ -4306,6 +4365,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 5900,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "Carne seca com cream chesse, Queijo ou Camarão · O PDF escreve 'cream chesse'. Mesmo preço para as três opções. · Confirmar ficha e quantidades."
     },
     {
@@ -4317,6 +4377,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 5900,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "Carne seca com cream chesse, Queijo ou Camarão · O PDF não diz qual queijo. · Confirmar ficha e quantidades."
     },
     {
@@ -4328,6 +4389,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 5900,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "Carne seca com cream chesse, Queijo ou Camarão · Confirmar ficha e quantidades."
     },
     {
@@ -4339,6 +4401,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 7800,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "Coxinha, Carne de sol, Fritas e Frango frito · Confirmar ficha e quantidades."
     },
     {
@@ -4350,6 +4413,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 15500,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "Camarão empanado, Aipim, Tulipa e Coxinha · No catálogo Anota AI de 05/11/2026 a descrição era 'Camarão empanado, aipim, tulipa e salgado' (em vez de coxinha). Usamos o texto deste PDF. · Confirmar ficha e quantidades."
     },
     {
@@ -4361,6 +4425,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 12000,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "Carne de sol, Linguiça frita, Aipim e Coxinha · O PDF imprime '60 UN', o que é incomum para este tipo de combo. No catálogo Anota AI de 05/11/2026 a descrição era 'Carne sol, linguiça frita, aipim, coxinha e esfiha' (a esfiha não aparece neste PDF) e o preço era o mesmo, sem '60 un'. Confirmar composição e a porção. · Confirmar ficha e quantidades."
     },
     {
@@ -4372,6 +4437,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 9300,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "Purê de Batata e Arroz · Confirmar ficha e quantidades."
     },
     {
@@ -4383,6 +4449,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 6900,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "Arroz · O PDF não lista os ingredientes do strogonoff (creme de leite, champignon, etc.). · Confirmar ficha e quantidades."
     },
     {
@@ -4394,6 +4461,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 7300,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "Arroz · O PDF não informa o corte da carne nem os ingredientes do molho. · Confirmar ficha e quantidades."
     },
     {
@@ -4405,6 +4473,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 9900,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "Purê de Batata e Arroz · Confirmar ficha e quantidades."
     },
     {
@@ -4416,6 +4485,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 9200,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "Batata frita e Arroz · Confirmar ficha e quantidades."
     },
     {
@@ -4427,6 +4497,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 10200,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "Batata frita e Arroz · Confirmar ficha e quantidades."
     },
     {
@@ -4438,6 +4509,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 12900,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "Batata à dorê e Arroz · O PDF não informa a espécie do filé de peixe. · Confirmar ficha e quantidades."
     },
     {
@@ -4449,6 +4521,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 21900,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "Arroz · Único principal que serve 2 pessoas. Ingredientes clássicos do bobó (aipim, leite de coco, dendê, etc.) não estão no PDF. · Confirmar ficha e quantidades."
     },
     {
@@ -4460,6 +4533,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 8500,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "Com Queijo coalho e Banana da terra · Confirmar ficha e quantidades."
     },
     {
@@ -4471,6 +4545,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 8900,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "No catálogo Anota AI o nome é 'Risoto de Camarão com Limão Siciliano'. Neste PDF só aparece 'SICILIANO'. · Confirmar ficha e quantidades."
     },
     {
@@ -4482,6 +4557,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 8500,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "Confirmar ficha e quantidades."
     },
     {
@@ -4493,6 +4569,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 7100,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "Confirmar ficha e quantidades."
     },
     {
@@ -4504,6 +4581,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 8900,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "Com Leite de coco · Confirmar ficha e quantidades."
     },
     {
@@ -4515,6 +4593,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 6400,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "O PDF não lista legumes, massa nem molho, nem o corte da carne. · Confirmar ficha e quantidades."
     },
     {
@@ -4526,6 +4605,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 5200,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "Confirmar ficha e quantidades."
     },
     {
@@ -4537,6 +4617,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 7300,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "Confirmar ficha e quantidades."
     },
     {
@@ -4548,6 +4629,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 5200,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "O PDF escreve 'SHITAKI' nesta seção e 'SHITAKE' no risoto. · Confirmar ficha e quantidades."
     },
     {
@@ -4559,6 +4641,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 2000,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "Confirmar ficha e quantidades."
     },
     {
@@ -4570,6 +4653,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 1500,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "O PDF não descreve se leva bacon, ovos, cebola etc. · Confirmar ficha e quantidades."
     },
     {
@@ -4581,6 +4665,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 2000,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "O PDF não diz o tipo (carioca, preto, tropeiro...). · Confirmar ficha e quantidades."
     },
     {
@@ -4592,6 +4677,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 2000,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "Confirmar ficha e quantidades."
     },
     {
@@ -4603,6 +4689,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 700,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "Confirmar ficha e quantidades."
     },
     {
@@ -4614,6 +4701,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 700,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "Confirmar ficha e quantidades."
     },
     {
@@ -4625,6 +4713,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 900,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "O PDF não informa a marca. · Confirmar ficha e quantidades."
     },
     {
@@ -4636,6 +4725,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 800,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "Confirmar ficha e quantidades."
     },
     {
@@ -4647,6 +4737,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 800,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "O PDF não informa a marca (Antarctica ou outra). · Confirmar ficha e quantidades."
     },
     {
@@ -4658,6 +4749,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 1300,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "Confirmar ficha e quantidades."
     },
     {
@@ -4669,6 +4761,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 1300,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "Confirmar ficha e quantidades."
     },
     {
@@ -4680,6 +4773,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 1500,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "O PDF não informa a marca. No cardápio de salão do catálogo Anota AI (05/11/2026) as long necks a R$ 15,00 eram Corona, Heineken, Praya e Budweiser. Confirmar quais valem para o delivery. · Confirmar ficha e quantidades."
     },
     {
@@ -4691,6 +4785,7 @@
       "embalagem": 0,
       "pendente": true,
       "precoCardapio": 700,
+      "precoCardapioCanal": "Delivery próprio",
       "notas": "Polpa (consultar sabores disponíveis) · Sabores não estão no PDF. · Confirmar ficha e quantidades."
     }
   ]

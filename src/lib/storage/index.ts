@@ -122,6 +122,7 @@ export function validarBackup(value: unknown): Database {
         !num(p.rendimento) ||
         p.rendimento <= 0 ||
         !money(p.embalagem) ||
+        (p.precoCardapioCanal !== undefined && !text(p.precoCardapioCanal)) ||
         !Array.isArray(p.itens) ||
         (!p.itens.length && !p.pendente) ||
         p.itens.some(

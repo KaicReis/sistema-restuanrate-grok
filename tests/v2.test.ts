@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { criarBase, novoDNA, novosCanais } from "../src/lib/storage/seed";
+import { criarBase, novoDNA, novosCanais, preencherPrecosCardapio } from "../src/lib/storage/seed";
 import { migrar } from "../src/lib/storage/migrate";
 import { validarBackup, repositorio } from "../src/lib/storage";
 import { aluguelVigente } from "../src/lib/rateio";
@@ -268,6 +268,39 @@ describe("migração e dados iniciais", () => {
     ])
       expect(d.receitas!.find((r) => r.nome === nome)?.itens).toEqual([]);
     expect(d.produtos.filter((p) => p.precoCardapio)).toHaveLength(113);
+  });
+  it("preenche os 95 preços do PDF do Nativo’s no delivery e preserva preços praticados", () => {
+    const db = criarBase();
+    const mes = "2026-12";
+    const [salao, retirada, delivery, aplicativo] = novosCanais("nativos", mes);
+    db.canais.push(salao, retirada, { ...delivery, nome: "Entrega da casa", escopo: "Delivery próprio" }, aplicativo);
+    const produtos = db.produtos.filter((p) => p.restaurante_id === "nativos");
+    expect(produtos).toHaveLength(95);
+    expect(produtos.every((p) => p.precoCardapioCanal === "Delivery próprio")).toBe(true);
+    const produto = produtos[0];
+    db.precos.push(
+      { id: "salvo-salao", restaurante_id: "nativos", produto_id: produto.id, canal_id: salao.id, valor: 5680 },
+      { id: "salvo-entrega", restaurante_id: "nativos", produto_id: produto.id, canal_id: delivery.id, valor: 11000 },
+    );
+
+    preencherPrecosCardapio(db, "nativos", mes);
+    preencherPrecosCardapio(db, "nativos", mes);
+
+    expect(db.precos.filter((p) => p.canal_id === salao.id).map((p) => p.valor)).toEqual([5680]);
+    expect(db.precos.filter((p) => p.canal_id === delivery.id)).toHaveLength(95);
+    expect(db.precos.find((p) => p.id === "salvo-entrega")?.valor).toBe(11000);
+    expect(db.precos.some((p) => p.canal_id === retirada.id || p.canal_id === aplicativo.id)).toBe(false);
+    expect(() => validarBackup(db)).not.toThrow();
+  });
+  it("aceita preços de cardápio legados e exige um escopo válido se informado", () => {
+    const db = structuredClone(criarBase());
+    const produto = db.produtos.find((p) => p.restaurante_id === "bora")!;
+    expect(produto.precoCardapioCanal).toBeUndefined();
+    expect(() => validarBackup(db)).not.toThrow();
+    for (const precoCardapioCanal of [" ", null, 5]) {
+      Object.assign(produto, { precoCardapioCanal });
+      expect(() => validarBackup(db)).toThrow("Ficha técnica inválida");
+    }
   });
   it("preserva custos de meses anteriores e propaga o novo preço só a partir do mês informado", () => {
     const db = criarBase();
