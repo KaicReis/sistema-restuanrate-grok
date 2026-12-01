@@ -550,7 +550,10 @@ function Preparos({ casa }: { casa: boolean }) {
         }
         dados.receitas = dados.receitas?.filter((r) => r.id !== preparo.id);
       } else {
-        if (dados.combos?.some((combo) => combo.itens.some((item) => item.produto_id === preparo.id))) {
+        if (dados.combos?.some((combo) =>
+          combo.itens.some((item) => item.produto_id === preparo.id) ||
+          combo.escolha?.produto_ids.includes(preparo.id),
+        )) {
           throw new Error("Esta ficha está em um combo. Remova o produto do combo primeiro.");
         }
         dados.produtos = dados.produtos.filter((r) => r.id !== preparo.id);
