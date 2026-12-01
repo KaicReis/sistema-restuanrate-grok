@@ -31,6 +31,7 @@ import {
 import { competenciaAtual, historicoVila, novosCanais } from "@/lib/storage/seed";
 import type { CustoFixo } from "@/lib/types";
 import { baseEfetivaPrecificacao, dnaParaPrecificacao } from "@/lib/base-precificacao";
+import { fixosOperacionaisVigentes } from "@/lib/fixos";
 import { useSistema } from "./context";
 import { VendasEstimadasSetor } from "./vendas-estimadas-setor";
 import { Field, Money, Panel, Modal, formNumber, formString } from "./ui";
@@ -274,11 +275,22 @@ function Stat({
     </div>
   );
 }
+
+const mesBR = new Intl.DateTimeFormat("pt-BR", { month: "long", year: "numeric", timeZone: "UTC" });
+
+function mesmosCustos(a: CustoFixo[], b: CustoFixo[]) {
+  if (a.length !== b.length) return false;
+  const campos = ({ categoria, descricao, valor, natureza }: CustoFixo) =>
+    JSON.stringify([categoria, descricao, valor, natureza]);
+  const registrados = b.map(campos).sort();
+  return a.map(campos).sort().every((item, i) => item === registrados[i]);
+}
+
 export function DNAEditor() {
   const cloud = useCloud();
   const { dna, atualizar, db, restaurante, mes, selecionar, avisar } =
     useSistema();
-  const [fixos, setFixos] = useState(
+  const [fixos, setFixos] = useState(() =>
       dna.fixos
         .filter((f) => f.id !== "rateio-aluguel")
         .map((f) => ({
@@ -310,6 +322,10 @@ export function DNAEditor() {
   const excluidos = fixos
     .filter((f) => f.natureza !== "operacional")
     .reduce((s, f) => s + previewCentavos(f.valor), 0);
+  const vigentes = fixosOperacionaisVigentes(db, restaurante.id, mes);
+  const mesOrigem = vigentes && vigentes.competencia !== mes
+    ? mesBR.format(new Date(`${vigentes.competencia}-01T12:00:00Z`))
+    : null;
   function save(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const data = new FormData(e.currentTarget);
@@ -328,8 +344,19 @@ export function DNAEditor() {
         tipoFaturamento: formString(data, "tipo"),
         imposto: formNumber(data, "imposto"),
         margem: formNumber(data, "margem"),
-        fixos: fixos.map((f) => ({ ...f, valor: paraCentavos(f.valor) })),
       });
+      const custos = fixos.map((f) => ({ ...f, valor: paraCentavos(f.valor) }));
+      const operacionais = custos.filter((f) => f.natureza === "operacional");
+      const custosVigentes = fixosOperacionaisVigentes(draft, restaurante.id, mes)?.fixos ?? [];
+      if (!mesmosCustos(operacionais, custosVigentes)) {
+        d.fixos = custos;
+        d.fixosConfigurados = true;
+      } else {
+        const outros = custos.filter((f) => f.natureza !== "operacional");
+        if (!mesmosCustos(outros, d.fixos.filter((f) => f.natureza !== "operacional"))) {
+          d.fixos = [...d.fixos.filter((f) => f.natureza === "operacional"), ...outros];
+        }
+      }
     });
     if (ok) setDirty(false);
   }
@@ -350,15 +377,22 @@ export function DNAEditor() {
     }
     if (
       atualizar((draft) => {
-        draft.dnas.push({
+        const custos = dna.fixos.filter((f) => f.id !== "rateio-aluguel");
+        const operacionais = custos.filter((f) => f.natureza === "operacional");
+        const vigentesDestino = fixosOperacionaisVigentes(draft, restaurante.id, destino)?.fixos ?? [];
+        const alteraVigencia = !mesmosCustos(operacionais, vigentesDestino);
+        const copia = {
           ...structuredClone(dna),
           id: crypto.randomUUID(),
           competencia: destino,
           historico: false,
-          fixos: dna.fixos
-            .filter((f) => f.id !== "rateio-aluguel")
+          fixos: custos
+            .filter((f) => alteraVigencia || f.natureza !== "operacional")
             .map((f) => ({ ...f, id: crypto.randomUUID() })),
-        });
+        };
+        if (alteraVigencia) copia.fixosConfigurados = true;
+        else delete copia.fixosConfigurados;
+        draft.dnas.push(copia);
         const canais = draft.canais.filter(
           (c) => c.restaurante_id === restaurante.id && c.competencia === mes,
         );
@@ -475,8 +509,15 @@ export function DNAEditor() {
         </Panel>
         <Panel
           title="Custos fixos"
-          subtitle="Separe despesas operacionais de amortização de dívidas."
+          subtitle={dna.historico
+            ? "Custos do histórico desta competência."
+            : "Os custos operacionais continuam nos próximos meses até uma alteração. Amortizações e outros custos valem só neste mês."}
         >
+          {mesOrigem && (
+            <p className="notice inline">
+              {vigentes?.fixos.length ? `Custos operacionais em vigor desde ${mesOrigem}.` : `Sem custos operacionais desde ${mesOrigem}.`}
+            </p>
+          )}
           <div className="fixed-list">
             {fixos.map((f, idx) => (
               <div className="fixed-row" key={f.id}>
@@ -625,7 +666,8 @@ export function DNAEditor() {
         <Modal title="Duplicar DNA mensal" close={() => setDuplicar(false)}>
           <p className="modal-copy">
             Copia o DNA salvo e as taxas dos canais para um mês sem cadastro.
-            Insumos e fichas são compartilhados entre competências.
+            Se os custos operacionais do destino forem diferentes, os valores
+            copiados passam a valer a partir do mês de destino.
           </p>
           <Field label="Competência de destino">
             <input

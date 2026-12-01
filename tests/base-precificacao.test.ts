@@ -2,7 +2,8 @@ import { expect, it } from "vitest";
 import {
   baseAnualPrecificacao, baseEfetivaPrecificacao, basePrecificacaoSchema, competenciasEncerradasBaseAnual, dnaParaPrecificacao,
 } from "../src/lib/base-precificacao";
-import { calcularPrecoDNA, entradaPreco } from "../src/lib/dna";
+import { calcularContribuicao, calcularMargens, calcularPrecoDNA, entradaPreco } from "../src/lib/dna";
+import { fixosOperacionaisVigentes } from "../src/lib/fixos";
 import { demonstrativo } from "../src/lib/financeiro";
 import { mesclarDados } from "../src/lib/import-data";
 import { validarBackup } from "../src/lib/storage";
@@ -207,4 +208,37 @@ it("troca apenas o denominador da precificação sem alterar a ficha, o DRE ou o
   expect(demonstrativo(db, mes, "bar")).toEqual(dre);
   expect(rateioAluguel(db, mes)).toEqual(rateio);
   expect(db.dnas[0].faturamento).toBe(10_000);
+});
+
+it("aplica fixos recorrentes, aluguel, imposto e taxas à precificação no mês seguinte", () => {
+  const db = criarBase();
+  const restaurante = "bora";
+  const anterior = "2026-11";
+  const mes = "2026-12";
+  const proLabore = { id: "fixo", categoria: "Pessoal", descricao: "Pró-labore", valor: 400_000, natureza: "operacional" as const };
+  const amortizacao = { ...proLabore, id: "divida", descricao: "Dívida", natureza: "amortizacao" as const };
+  db.dnas = [
+    { ...novoDNA(restaurante, anterior), fixos: [proLabore, amortizacao] },
+    novoDNA(restaurante, mes),
+    { ...novoDNA(restaurante, "2027-01"), fixos: [{ ...proLabore, valor: 450_000 }] },
+  ];
+  db.alugueis = [{ competencia: anterior, valor: 175_000, regra: "fixo", percentuais: { bora: 100 } }];
+  db.fechamentosFinanceiros = [fechamento(anterior, 2_500_000, restaurante)];
+  const canal = { ...novosCanais(restaurante, mes)[3], taxas: [{ id: "taxa", descricao: "Plataforma", percentual: 26.5 }] };
+  const insumo: Insumo = { id: "i", restaurante_id: restaurante, nome: "Item", unidade: "un", quantidade: 1, preco: 1228, rendimento: 100 };
+  const produto: Produto = { id: "p", restaurante_id: restaurante, nome: "Produto", rendimento: 1, itens: [{ insumo_id: "i", quantidade: 1, perda: 0 }], embalagem: 0 };
+  const dna = dnaComRateio(db, restaurante, mes);
+  const entrada = entradaPreco(dnaParaPrecificacao(db, dna, mes), canal, produto, [insumo]);
+
+  expect(dna.fixos.map(({ id }) => id)).toEqual(["fixo", "rateio-aluguel"]);
+  expect(entrada.custosFixosOperacionais).toBe(575_000);
+  expect(calcularPrecoDNA(entrada)).toMatchObject({ viavel: true, percentualFixos: 0.23, precoMinimo: 11696 });
+  expect(calcularMargens(entrada, 3600)?.margem).toBeCloseTo(0.063889);
+  expect(calcularContribuicao({ ...entrada, faturamentoReferencia: 0 }, 3600)?.toNumber()).toBe(1058);
+  expect(db.dnas[1].fixos).toEqual([]);
+
+  db.dnas[1].fixosConfigurados = true;
+  expect(fixosOperacionaisVigentes(db, restaurante, mes)).toEqual({ competencia: mes, fixos: [] });
+  expect(dnaComRateio(db, restaurante, mes).fixos.map(({ id }) => id)).toEqual(["rateio-aluguel"]);
+  expect(dnaComRateio(db, restaurante, anterior).fixos.map(({ id }) => id)).toEqual(["fixo", "divida", "rateio-aluguel"]);
 });

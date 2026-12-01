@@ -61,6 +61,7 @@ export function validarBackup(value: unknown): Database {
         !["meta", "realizado"].includes(d.tipoFaturamento) ||
         !num(d.imposto, 100) ||
         !num(d.margem, 100) ||
+        (d.fixosConfigurados !== undefined && typeof d.fixosConfigurados !== "boolean") ||
         !Array.isArray(d.fixos) ||
         d.fixos.some(
           (f) =>

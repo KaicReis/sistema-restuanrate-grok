@@ -7,7 +7,8 @@ import {
 } from "./dna";
 import { novoDNA } from "./storage/seed";
 import { calcularEquilibrio, demonstrativo } from "./financeiro";
-import { operacoes, rateioAluguel, ratear } from "./rateio";
+import { fixosOperacionaisVigentes } from "./fixos";
+import { aluguelVigente, operacoes, rateioAluguel, ratear } from "./rateio";
 
 export { operacoes, operacoesDoAluguel, rateioAluguel, ratear, validarRateio } from "./rateio";
 export function insumosMes(db: Database, mes: string): Insumo[] {
@@ -27,11 +28,15 @@ export function dnaComRateio(db: Database, id: string, mes: string): DNA {
   const d =
     db.dnas.find((d) => d.restaurante_id === id && d.competencia === mes) ??
     novoDNA(id, mes);
+  const vigentes = fixosOperacionaisVigentes(db, id, mes);
+  const fixos = vigentes?.competencia === mes
+    ? d.fixos.filter((f) => f.id !== "rateio-aluguel")
+    : [...(vigentes?.fixos ?? []), ...d.fixos.filter((f) => f.natureza !== "operacional")];
   const valor = ratear(db, mes)[id] ?? 0;
   return {
     ...d,
     fixos: [
-      ...d.fixos,
+      ...fixos,
       ...(valor
         ? [
             {
@@ -61,7 +66,7 @@ export function consolidar(db: Database, mes: string) {
       aluguel: setor.aluguel,
     };
   });
-  const aluguel = db.alugueis?.find((a) => a.competencia === mes)?.valor ?? 0;
+  const aluguel = aluguelVigente(db, mes)?.valor ?? 0;
   const naoRateado = aluguel - Object.values(rateio.valores).reduce((s, valor) => s + valor, 0);
   const fixos = rows.reduce((s, r) => s + r.fixos, 0) + naoRateado;
   const alertas = rows.flatMap((r) =>

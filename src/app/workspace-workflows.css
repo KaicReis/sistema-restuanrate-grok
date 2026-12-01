@@ -256,6 +256,38 @@
   white-space: normal;
 }
 
+.pricing-workspace .pill.pricing-status-pending {
+  background: #f2efe4;
+  color: #67552c;
+}
+
+.pricing-calculation {
+  grid-column: 1 / -1;
+  border-top: 1px solid var(--workflow-border);
+  padding-top: 8px;
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.pricing-calculation summary {
+  width: fit-content;
+  cursor: pointer;
+}
+
+.pricing-calculation dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 22px;
+  margin-block: 8px;
+}
+
+.pricing-calculation dd {
+  margin: 0;
+  color: var(--ink);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
 .pricing-workspace :is(.compact-cost, .compact-minimum, .compact-margin) {
   justify-content: center;
   gap: 3px;

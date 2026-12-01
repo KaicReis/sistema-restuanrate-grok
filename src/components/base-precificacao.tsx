@@ -2,8 +2,7 @@
 
 import { useState } from "react";
 import { dinheiro, paraCentavos } from "@/lib/dna";
-import { competenciaAtual } from "@/lib/storage/seed";
-import { baseEfetivaPrecificacao, basePrecificacaoSchema, type BasePrecificacao as Registro } from "@/lib/base-precificacao";
+import { basePrecificacaoSchema, type BaseEfetivaPrecificacao, type BasePrecificacao as Registro } from "@/lib/base-precificacao";
 import { useSistema } from "./context";
 import { Field, Modal, Panel } from "./ui";
 import { Numeric } from "./numeric";
@@ -33,9 +32,8 @@ function Memoria({ meses }: { meses: { competencia: string; valor: number; fonte
   );
 }
 
-export function BasePrecificacao() {
-  const { db, restaurante, mes, atualizar } = useSistema();
-  const base = baseEfetivaPrecificacao(db, restaurante.id, mes, competenciaAtual());
+export function BasePrecificacao({ base }: { base: BaseEfetivaPrecificacao | null }) {
+  const { restaurante, atualizar } = useSistema();
   const [manual, setManual] = useState("");
   const [pendente, setPendente] = useState<Registro | null>(null);
   let valorManual = 0;

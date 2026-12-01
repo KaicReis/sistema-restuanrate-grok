@@ -1,8 +1,9 @@
 import Decimal from "decimal.js";
 import { demonstrativo } from "./financeiro";
+import { fixosOperacionaisVigentes } from "./fixos";
 import { resumoCompra } from "./purchases";
 import type { Database } from "./types";
-import { operacoes, rateioAluguel } from "./rateio";
+import { aluguelVigente, operacoes, rateioAluguel } from "./rateio";
 import type { FaturamentoConsolidado } from "./vendas-anotai";
 
 export interface MesRelatorio {
@@ -31,7 +32,7 @@ const somar = (valores: (number | null)[]): number | null =>
 function apurarMes(db: Database, mes: string, setor: string) {
   const grupo = setor === "a-vila";
   const selecionadas = operacoes(db).filter((r) => grupo || r.id === setor);
-  const aluguel = db.alugueis?.find((a) => a.competencia === mes);
+  const aluguel = aluguelVigente(db, mes);
   const { valores: rateios, criterio } = rateioAluguel(db, mes);
   const aluguelProvisorio = (grupo || rateios[setor] > 0)
     && (criterio === "fixo-provisorio" || criterio === "igual-provisorio");
@@ -49,8 +50,8 @@ function apurarMes(db: Database, mes: string, setor: string) {
   const comprasDoMes = (db.compras ?? []).filter((c) => c.data.startsWith(mes + "-"));
   let quantidadeCompras = 0;
   const setores = selecionadas.map(({ id, nome }) => {
-    const dna = db.dnas.find((d) => d.restaurante_id === id && d.competencia === mes);
-    const fixos = (dna?.fixos ?? []).filter((f) => f.natureza === "operacional");
+    const configuracao = fixosOperacionaisVigentes(db, id, mes);
+    const fixos = configuracao?.fixos ?? [];
     for (const fixo of fixos) {
       somarCategoria(fixo.categoria.trim() || "Sem categoria", fixo.valor);
     }
@@ -74,7 +75,7 @@ function apurarMes(db: Database, mes: string, setor: string) {
     }, 0);
     return {
       id, nome,
-      fixos: fixos.length || cotaAluguel
+      fixos: configuracao || cotaAluguel
         ? fixos.reduce((total, fixo) => total + fixo.valor, cotaAluguel) : null,
       compras: compras.length ? totalCompras : null,
       resultado: demonstrativo(db, mes, id).resultado,

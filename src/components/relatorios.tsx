@@ -19,7 +19,7 @@ import { VendasAnotai } from "./vendas-anotai";
 import { VendasEstimadasSetor } from "./vendas-estimadas-setor";
 
 const indicadores = {
-  fixos: { nome: "Fixos cadastrados", curto: "Fixos" },
+  fixos: { nome: "Fixos vigentes", curto: "Fixos" },
   compras: { nome: "Compras registradas", curto: "Compras" },
   resultado: { nome: "Resultado operacional", curto: "Resultado DRE" },
 } as const;
@@ -269,7 +269,7 @@ export function Relatorios() {
         <div className="report-metrics">
           <div>
             <Building2 size={19} aria-hidden="true" />
-            <span>Fixos cadastrados</span>
+            <span>Fixos vigentes</span>
             <strong>{valor(atual.fixos)}</strong>
             <small>{atual.setoresComFixos} de {atual.setoresTotal} {atual.setoresTotal === 1 ? "setor com registro" : "setores com registro"}</small>
           </div>
@@ -307,7 +307,7 @@ export function Relatorios() {
       )}
       <Evolucao serie={relatorio.serie} atual={mes} />
       <div className="report-breakdowns">
-        <Panel title="Fixos por categoria" subtitle="Despesas operacionais cadastradas no mês, com aluguel rateado.">
+        <Panel title="Fixos por categoria" subtitle="Despesas operacionais em vigor no mês, com aluguel rateado.">
           <Ranking itens={relatorio.categorias} vazio="Sem despesas fixas cadastradas para esta seleção." />
         </Panel>
         <Panel title="Compras por fornecedor" subtitle="Totais dos documentos registrados na competência.">

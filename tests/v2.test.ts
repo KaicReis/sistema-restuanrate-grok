@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from "vitest";
 import { criarBase, novoDNA, novosCanais } from "../src/lib/storage/seed";
 import { migrar } from "../src/lib/storage/migrate";
 import { validarBackup, repositorio } from "../src/lib/storage";
+import { aluguelVigente } from "../src/lib/rateio";
 import { ratear, rateioAluguel, consolidar, dnaComRateio, insumosMes } from "../src/lib/v2";
 import {
   custoReceita,
@@ -75,6 +76,35 @@ describe("rateio e consolidação", () => {
     expect(Object.values(r).reduce((s, v) => s + v, 0)).toBe(10001);
     expect(dnaComRateio(db, "bora", "2026-11").fixos).toHaveLength(1);
     expect(db.dnas[0].fixos).toHaveLength(0);
+  });
+  it("mantém o aluguel vigente e recalcula a divisão pela receita de cada competência", () => {
+    const db = base();
+    const dezembro = "2026-12";
+    db.fechamentosFinanceiros!.push(...db.fechamentosFinanceiros!.map((fechamento) => ({
+      ...fechamento,
+      competencia: dezembro,
+      receitaBruta: 70000 - fechamento.receitaBruta!,
+    })));
+    expect(aluguelVigente(db, dezembro)?.competencia).toBe("2026-11");
+    expect(rateioAluguel(db, dezembro)).toEqual({
+      criterio: "realizado", valores: { bora: 909, nativos: 3637, bar: 5455 },
+    });
+    expect(dnaComRateio(db, "bora", dezembro).fixos.map(({ valor }) => valor)).toEqual([909]);
+    expect(consolidar(db, dezembro).fixos).toBe(10001);
+    expect(ratear(db, "2026-11")).toEqual({ bora: 6001, nativos: 3000, bar: 1000 });
+  });
+  it("respeita mudanças futuras e o aluguel explicitamente zerado até o próximo ajuste", () => {
+    const db = base();
+    db.alugueis!.unshift({ competencia: "2027-03", valor: 12000, regra: "fixo", percentuais: { bora: 100 } });
+    db.alugueis!.push({ competencia: "2027-01", valor: 0, regra: "faturamento", percentuais: {} });
+    expect(aluguelVigente(db, "2026-10")).toBeUndefined();
+    expect(aluguelVigente(db, "2026-12")?.valor).toBe(10001);
+    expect(aluguelVigente(db, "2027-02")).toMatchObject({ competencia: "2027-01", valor: 0 });
+    expect(rateioAluguel(db, "2027-02")).toEqual({
+      criterio: "sem-aluguel", valores: { bora: 0, nativos: 0, bar: 0 },
+    });
+    expect(ratear(db, "2027-03")).toEqual({ bora: 12000, nativos: 0, bar: 0 });
+    expect(consolidar(db, "2027-02").fixos).toBe(0);
   });
   it("aceita percentuais fixos e rejeita soma diferente de 100", () => {
     const db = base();

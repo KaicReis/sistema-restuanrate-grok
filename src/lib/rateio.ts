@@ -8,6 +8,15 @@ export const operacoes = (db: Database) =>
 export const operacoesDoAluguel = (db: Database) =>
   operacoes(db).filter(({ id, nome }) => !/\bvinhos?\b/i.test(`${id} ${nome}`));
 
+export function aluguelVigente(db: Pick<Database, "alugueis">, mes: string): Rateio | undefined {
+  let vigente: Rateio | undefined;
+  for (const aluguel of db.alugueis ?? []) {
+    if (aluguel.competencia <= mes && (!vigente || aluguel.competencia > vigente.competencia))
+      vigente = aluguel;
+  }
+  return vigente;
+}
+
 export function receitaAposAbatimentos(fechamento?: FechamentoFinanceiro) {
   if (fechamento?.receitaBruta === undefined ||
       fechamento.descontos === undefined || fechamento.estornos === undefined) return null;
@@ -29,7 +38,7 @@ export function rateioAluguel(db: Database, mes: string): {
   valores: Record<string, number>;
   criterio: CriterioRateio;
 } {
-  const aluguel = db.alugueis?.find((a) => a.competencia === mes);
+  const aluguel = aluguelVigente(db, mes);
   const valores = Object.fromEntries(operacoes(db).map(({ id }) => [id, 0]));
   if (!aluguel?.valor) return { valores, criterio: "sem-aluguel" };
   const participantes = operacoesDoAluguel(db);
