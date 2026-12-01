@@ -32,6 +32,7 @@ import {
   custoUnidadeUso,
   dinheiro,
   escopoCanal,
+  escopoPrecoCardapio,
   insumoDeEmbalagem,
   paraCentavos,
   percentual,
@@ -639,7 +640,7 @@ function Preparos({ casa }: { casa: boolean }) {
             } catch {
               // O status do preparo indica a composição que ainda precisa de revisão.
             }
-            const preco = "precoCardapio" in preparo ? preparo.precoCardapio : undefined;
+            const produto = "embalagem" in preparo ? preparo : undefined;
             const foto = casa ? undefined : fotosFicha[preparo.id];
             const IconeStatus = pendente ? Clock3 : CircleCheck;
             return (
@@ -675,10 +676,10 @@ function Preparos({ casa }: { casa: boolean }) {
                       {custo ?? "A confirmar"}
                     </dd>
                   </div>
-                  {preco !== undefined && (
+                  {produto?.precoCardapio !== undefined && (
                     <div>
-                      <dt>Preço no salão</dt>
-                      <dd>{dinheiro(preco)}</dd>
+                      <dt>Preço do cardápio · {escopoPrecoCardapio(produto)}</dt>
+                      <dd>{dinheiro(produto.precoCardapio)}</dd>
                     </div>
                   )}
                 </dl>

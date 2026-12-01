@@ -89,6 +89,7 @@ export interface Produto extends Registro {
   embalagem: number;
   pendente?: boolean;
   precoCardapio?: number;
+  precoCardapioCanal?: string;
   notas?: string;
 }
 export interface ReceitaCasa extends Registro {

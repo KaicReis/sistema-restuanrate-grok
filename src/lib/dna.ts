@@ -218,6 +218,15 @@ export function insumoDeEmbalagem(insumo: Insumo) {
 export function escopoCanal(canal: Pick<Canal, "nome" | "escopo">) {
   return canal.escopo ?? canal.nome;
 }
+export function escopoPrecoCardapio(produto: Pick<Produto, "precoCardapioCanal">) {
+  return produto.precoCardapioCanal ?? "Salão";
+}
+export function precoCardapioNoCanal(
+  produto: Pick<Produto, "precoCardapio" | "precoCardapioCanal">,
+  canal: Pick<Canal, "nome" | "escopo">,
+) {
+  return escopoPrecoCardapio(produto) === escopoCanal(canal) ? produto.precoCardapio : undefined;
+}
 export function fichaNoCanal(produto: Produto, canal: Pick<Canal, "nome" | "escopo">): Produto {
   const escopo = escopoCanal(canal);
   return { ...produto, itens: produto.itens.filter((item) => !item.canal || item.canal === escopo) };

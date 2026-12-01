@@ -1,6 +1,9 @@
 import json, re, unicodedata
 from pathlib import Path
-ins=json.load(open('dados/cardapio/insumos.json'))['insumos']; rec=json.load(open('dados/cardapio/receitas_base.json'))['receitas_base']; pratos=json.load(open('dados/cardapio/pratos.json'))['pratos']
+ins=json.load(open('dados/cardapio/insumos.json'))['insumos']; rec=json.load(open('dados/cardapio/receitas_base.json'))['receitas_base']
+cardapios = json.loads(Path('dados/cardapio/pratos.json').read_text())
+pratos = cardapios['pratos']
+canais_cardapio = {pdf['restaurante']: pdf['canal'] for pdf in cardapios['fonte']['pdfs'] if 'canal' in pdf}
 ops=lambda n:'bora' if 'Bora' in n else 'nativos'
 ready=['coxinha','pastel','guioza','harumaki','rolinho primavera','picles','gengibre em conserva','gari']
 isready=lambda n:any(x in n.lower() for x in ready)
@@ -31,6 +34,15 @@ for op in ['bora','nativos']:
      match=dict(id=f'seed-{op}-extra{idx}-{len(itens)}',restaurante_id=op,nome=i['nome'],unidade='un',quantidade=1,preco=0,rendimento=100,precoPendente=True);rows.append(match)
     itens.append(dict(insumo_id=match['id'],quantidade=0,perda=0,confirmar=True))
   recipes.append(dict(id=f'seed-{op}-r{idx}',restaurante_id=op,nome=r['nome'],rendimento=0,unidade='g',perda=0,itens=itens,pendente=True,notas=r.get('observacao','')+' Composição e rendimento a confirmar pelo dono.'))
-for idx,p in enumerate(pratos):products.append(dict(id=f'seed-p{idx}',restaurante_id=ops(p['restaurante']),nome=p['nome'],rendimento=1,itens=[],embalagem=0,pendente=True,precoCardapio=round(p['preco']*100),notas=' · '.join(filter(None,[p.get('descricao'),p.get('notas'), 'Confirmar ficha e quantidades.']))))
+for idx, prato in enumerate(pratos):
+ produto = dict(
+  id=f'seed-p{idx}', restaurante_id=ops(prato['restaurante']), nome=prato['nome'],
+  rendimento=1, itens=[], embalagem=0, pendente=True, precoCardapio=round(prato['preco'] * 100),
+ )
+ canal = canais_cardapio.get(prato['restaurante'])
+ if canal:
+  produto['precoCardapioCanal'] = canal
+ produto['notas'] = ' · '.join(filter(None, [prato.get('descricao'), prato.get('notas'), 'Confirmar ficha e quantidades.']))
+ products.append(produto)
 for size in ['VM','VG']:rows.append(dict(id=f'seed-nativos-camarao-{size}',restaurante_id='nativos',nome=f'Camarão {size}',unidade='kg',quantidade=1,preco=0,rendimento=100,precoPendente=True))
 Path('src/lib/storage/cardapio.json').write_text(json.dumps(dict(insumos=rows,receitas=recipes,produtos=products),ensure_ascii=False,indent=2))

@@ -17,9 +17,9 @@ import {
   calcularPrecoDNA,
   dinheiro,
   entradaPreco,
-  escopoCanal,
   paraCentavos,
   percentual,
+  precoCardapioNoCanal,
 } from "@/lib/dna";
 import { useSistema } from "./context";
 import { Empty, Field } from "./ui";
@@ -248,7 +248,7 @@ function PrecoCard({ produto, canal, fichaPendente, dna, insumos, fixosInformado
   const registro = db.precos.find(
     (p) => p.produto_id === produto.id && p.canal_id === canal.id,
   );
-  const precoAtual = registro?.valor ?? (escopoCanal(canal) === "Salão" ? produto.precoCardapio || null : null);
+  const precoAtual = registro?.valor ?? (precoCardapioNoCanal(produto, canal) || null);
   const [edicao, setEdicao] = useState<string | null>(null);
   const valor = edicao ?? (precoAtual === null ? "" : (precoAtual / 100).toFixed(2).replace(".", ","));
   const precoDigitado = /^\d+(?:[,.]\d+)?$/.test(valor) ? paraCentavos(valor) : null;

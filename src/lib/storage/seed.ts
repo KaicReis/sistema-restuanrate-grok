@@ -1,4 +1,5 @@
 import { migrar } from "./migrate";
+import { precoCardapioNoCanal } from "../dna";
 import type { Database, DNA, Canal } from "../types";
 export const competenciaAtual = () =>
   new Intl.DateTimeFormat("sv-SE", {
@@ -33,6 +34,24 @@ export function novosCanais(
       embalagem: null,
     }),
   );
+}
+export function preencherPrecosCardapio(db: Database, restauranteId: string, mes: string) {
+  if (restauranteId === "a-vila" || mes < "2026-11") return;
+  const canais = db.canais.filter((c) => c.restaurante_id === restauranteId && c.competencia === mes);
+  const produtos = db.produtos.filter((p) => p.restaurante_id === restauranteId && p.precoCardapio !== undefined);
+  for (const canal of canais) {
+    for (const produto of produtos) {
+      const valor = precoCardapioNoCanal(produto, canal);
+      if (valor === undefined || db.precos.some((p) => p.produto_id === produto.id && p.canal_id === canal.id)) continue;
+      db.precos.push({
+        id: crypto.randomUUID(),
+        restaurante_id: restauranteId,
+        produto_id: produto.id,
+        canal_id: canal.id,
+        valor,
+      });
+    }
+  }
 }
 export function criarBase(): Database {
   return migrar({
