@@ -21,7 +21,7 @@ export function Field({
 }
 export function Money({
   name,
-  value = 0,
+  value,
   required = true,
 }: {
   name: string;
@@ -35,7 +35,7 @@ export function Money({
       min="0"
       max="99999999999"
       step="0.01"
-      defaultValue={value ? value / 100 : ""}
+      defaultValue={value === undefined ? "" : value / 100}
       placeholder="0,00"
       required={required}
       inputMode="decimal"

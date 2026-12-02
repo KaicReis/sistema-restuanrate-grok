@@ -4,6 +4,7 @@ import { Numeric } from "./numeric";
 import { useState } from "react";
 import { Building2, Pencil, Plus, Store, Trash2 } from "lucide-react";
 import { dinheiro, escopoCanal, paraCentavos, taxaCanal, percentual } from "@/lib/dna";
+import { insumoArquivado } from "@/lib/insumos";
 import { recebimentosSchema } from "@/lib/recebimentos";
 import { novosCanais, novoDNA } from "@/lib/storage/seed";
 import type { Canal, RegraRecebimento, Restaurante, Taxa } from "@/lib/types";
@@ -13,10 +14,16 @@ export function Restaurantes() {
   const { db, restaurante, mes, atualizar, selecionar } = useSistema(),
     [edit, setEdit] = useState<Restaurante | "new" | null>(null);
   const record = edit && edit !== "new" ? edit : null;
+  const cadastros = db.restaurantes.map((r) => {
+    const insumos = db.insumos.filter((i) => i.restaurante_id === r.id);
+    const arquivados = insumos.filter(insumoArquivado).length;
+    return { r, ativos: insumos.length - arquivados, arquivados };
+  });
   function save(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const data = new FormData(e.currentTarget),
       novo: Restaurante = {
+        ...record,
         id: record?.id ?? crypto.randomUUID(),
         nome: formString(data, "nome"),
         regime: formString(data, "regime") as Restaurante["regime"],
@@ -43,7 +50,7 @@ export function Restaurantes() {
         <AddButton onClick={() => setEdit("new")}>Novo restaurante</AddButton>
       </div>
       <div className="restaurant-grid">
-        {db.restaurantes.map((r) => (
+        {cadastros.map(({ r, ativos, arquivados }) => (
           <section
             key={r.id}
             className={`restaurant-card ${r.id === restaurante.id ? "selected" : ""}`}
@@ -60,8 +67,8 @@ export function Restaurantes() {
             <p>Regime tributário: {r.regime}</p>
             <div className="restaurant-counts">
               <span>
-                {db.insumos.filter((i) => i.restaurante_id === r.id).length}{" "}
-                insumos
+                {ativos} {ativos === 1 ? "insumo ativo" : "insumos ativos"}
+                {arquivados > 0 && <> · {arquivados} {arquivados === 1 ? "arquivado" : "arquivados"}</>}
               </span>
               <span>
                 {db.produtos.filter((p) => p.restaurante_id === r.id).length}{" "}
@@ -142,9 +149,9 @@ export function Canais() {
         <AddButton onClick={() => setEdit("new")}>Novo canal</AddButton>
       </div>
       <div className="notice">
-        A embalagem do canal <strong>substitui</strong> a embalagem base da
-        ficha. Deixe em branco para usar a base; informe R$ 0,00 para não usar
-        embalagem.
+        As embalagens vinculadas como insumos na ficha têm prioridade. Nas
+        demais fichas, o valor do canal substitui o valor de embalagem da ficha.
+        Deixe em branco para usar o valor da ficha ou informe R$ 0,00 para zerá-lo.
       </div>
       <div className="channel-grid">
         {canais.map((c) => (
@@ -181,7 +188,7 @@ export function Canais() {
                 <strong>{dinheiro(c.custoUnidade)}</strong>
               </div>
               <div>
-                <span>Embalagem</span>
+                <span>Embalagem padrão</span>
                 <strong>
                   {c.embalagem === null
                     ? "Base da ficha"
@@ -300,8 +307,8 @@ function CanalModal({
             <Money name="custo" value={canal?.custoUnidade} />
           </Field>
           <Field
-            label="Embalagem do canal (R$)"
-            hint="Em branco: usar embalagem base da ficha."
+            label="Embalagem padrão do canal (R$)"
+            hint="Aplica-se a fichas sem embalagens vinculadas como insumos."
           >
             <Numeric
               name="embalagem"

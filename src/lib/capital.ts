@@ -1,3 +1,7 @@
+import { fixosOperacionaisVigentes } from "./fixos";
+import { aluguelVigente, ratear } from "./rateio";
+import type { Database } from "./types";
+
 export interface Capital {
   restaurante_id: string;
   competencia: string;
@@ -11,6 +15,14 @@ export interface Capital {
   reserva?: number;
   pagamentos: { nome: string; percentual?: number; dias?: number }[];
 }
+
+export function despesasRecorrentesCapital(db: Database, id: string, mes: string) {
+  const fixos = fixosOperacionaisVigentes(db, id, mes)?.fixos
+    .reduce((total, item) => total + item.valor, 0);
+  const aluguel = aluguelVigente(db, mes) ? ratear(db, mes)[id] : undefined;
+  return { fixos, aluguel };
+}
+
 // Valores monetários em centavos. Mês gerencial de 30 dias; reserva em centavos.
 export function calcularCapital(c: Capital) {
   const pendentes: string[] = [];

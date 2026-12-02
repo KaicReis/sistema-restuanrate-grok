@@ -2,8 +2,8 @@
 import { useState, useRef, useEffect } from "react";
 import { Numeric } from "./numeric";
 import { useSistema } from "./context";
-import { calcularCapital, type Capital } from "@/lib/capital";
-import { ratear, operacoes } from "@/lib/v2";
+import { calcularCapital, despesasRecorrentesCapital, type Capital } from "@/lib/capital";
+import { operacoes } from "@/lib/v2";
 import { Panel } from "./ui";
 const brl = (n: number) =>
   new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(
@@ -58,10 +58,15 @@ export function CapitalGiro({
     [],
   );
   if (consolidado) {
-    const results = rows.map(({ r, c }) => ({
-      r,
-      result: c ? calcularCapital(c) : null,
-    }));
+    const results = rows.map(({ r, c }) => {
+      const despesas = despesasRecorrentesCapital(db, r.id, mes);
+      return {
+        r,
+        result: c ? calcularCapital({
+          ...c, fixos: c.fixos ?? despesas.fixos, aluguel: c.aluguel ?? despesas.aluguel,
+        }) : null,
+      };
+    });
     const completo = results.every(
       (x) =>
         x.result?.necessario !== null && x.result?.necessario !== undefined,
@@ -86,7 +91,10 @@ export function CapitalGiro({
     );
   }
   const c = draft;
-  const result = calcularCapital(c);
+  const despesas = despesasRecorrentesCapital(db, restaurante.id, mes);
+  const result = calcularCapital({
+    ...c, fixos: c.fixos ?? despesas.fixos, aluguel: c.aluguel ?? despesas.aluguel,
+  });
   function save(next: Capital) {
     setDraft(next);
     latest.current = next;
@@ -130,14 +138,16 @@ export function CapitalGiro({
         financiamento; a reserva continua incluída.
       </p>
       <div className="form-grid">
-        {fields.map(([key, label, factor]) => (
-          <label className="field" key={key}>
+        {fields.map(([key, label, factor]) => {
+          const referencia = key === "fixos" || key === "aluguel" ? despesas[key] : undefined;
+          return <label className="field" key={key}>
             <span>{label}</span>
             <Numeric
               onBlur={flush}
               min="0"
               step="0.01"
               value={c[key] === undefined ? "" : c[key]! / factor}
+              placeholder={referencia === undefined ? undefined : brl(referencia)}
               onChange={(e) =>
                 save({
                   ...c,
@@ -148,17 +158,17 @@ export function CapitalGiro({
                 })
               }
             />
-          </label>
-        ))}
+            {referencia !== undefined && c[key] === undefined && (
+              <small>{key === "fixos" ? "Valor do DNA mensal" : "Valor do rateio da Vila"}</small>
+            )}
+          </label>;
+        })}
       </div>
-      <button
-        className="button"
-        onClick={() =>
-          save({ ...c, aluguel: ratear(db, mes)[restaurante.id] ?? 0 })
-        }
-      >
-        Usar aluguel do rateio atual
-      </button>
+      {c.aluguel !== undefined && despesas.aluguel !== undefined && (
+        <button className="button" onClick={() => save({ ...c, aluguel: undefined })}>
+          Voltar ao aluguel do rateio
+        </button>
+      )}
       <h3>Mix de recebimentos</h3>
       {c.pagamentos.map((p, i) => (
         <div className="payment-grid" key={p.nome}>

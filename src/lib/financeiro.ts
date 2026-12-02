@@ -2,7 +2,8 @@ import Decimal from "decimal.js";
 import { fixosOperacionaisVigentes } from "./fixos";
 import type { Database } from "./types";
 import { aluguelVigente, operacoes, rateioAluguel, receitaAposAbatimentos } from "./rateio";
-import { faturamentoConsolidadoNoMes } from "./vendas-anotai";
+import { resumoVendas } from "./resumo-vendas";
+import { faturamentoConsolidadoNoMes, type FaturamentoConsolidado } from "./vendas-anotai";
 
 export interface FechamentoFinanceiro {
   restaurante_id: string;
@@ -19,6 +20,15 @@ function somarCompleto(valores: (number | null | undefined)[]): number | null {
   return valores.reduce<number>((total, valor) => total + (valor ?? 0), 0);
 }
 
+function faturamentoAnotaiDoSetor(db: Database, mes: string, id: string): FaturamentoConsolidado | null {
+  const { venda, coberturaSalao, periodoAte, totalDetalhado } = resumoVendas(db, mes, id);
+  if (!venda || totalDetalhado === undefined) return null;
+  return {
+    competencia: mes, valor: totalDetalhado, fonte: "anotai", coberturaSalao,
+    ...(periodoAte && { periodoAte }),
+  };
+}
+
 function baseMensal(db: Database, mes: string, id: string) {
   const grupo = id === "a-vila";
   const operacoesSelecionadas = operacoes(db).filter(
@@ -29,7 +39,7 @@ function baseMensal(db: Database, mes: string, id: string) {
   return {
     aluguel: grupo ? totalAluguel : (rateios[id] ?? 0),
     aluguelProvisorio: !grupo && rateios[id] > 0 && (criterio === "fixo-provisorio" || criterio === "igual-provisorio"),
-    faturamentoConsolidado: grupo ? faturamentoConsolidadoNoMes(db, mes) : null,
+    faturamentoAnotai: grupo ? faturamentoConsolidadoNoMes(db, mes) : faturamentoAnotaiDoSetor(db, mes, id),
     linhas: operacoesSelecionadas.map((operacao) => ({
       dna: db.dnas.find(
         (d) => d.restaurante_id === operacao.id && d.competencia === mes,
@@ -43,7 +53,7 @@ function baseMensal(db: Database, mes: string, id: string) {
   };
 }
 
-function apurar({ linhas, aluguel, aluguelProvisorio, faturamentoConsolidado }: ReturnType<typeof baseMensal>) {
+function apurar({ linhas, aluguel, aluguelProvisorio, faturamentoAnotai }: ReturnType<typeof baseMensal>) {
   const receitaBruta = somarCompleto(linhas.map(({ fechamento }) => fechamento?.receitaBruta));
   const descontos = somarCompleto(linhas.map(({ fechamento }) => fechamento?.descontos));
   const estornos = somarCompleto(linhas.map(({ fechamento }) => fechamento?.estornos));
@@ -56,7 +66,7 @@ function apurar({ linhas, aluguel, aluguelProvisorio, faturamentoConsolidado }: 
   const cmv = somarCompleto(linhas.map(({ dna }) => dna?.cmvReal));
   const variaveis = somarCompleto(linhas.map(({ dna }) => dna?.variaveisReais));
   const receitaFechada = somarCompleto(linhas.map(({ fechamento }) => receitaAposAbatimentos(fechamento)));
-  const receitaAnotai = receitaFechada === null ? faturamentoConsolidado ?? null : null;
+  const receitaAnotai = receitaFechada === null ? faturamentoAnotai ?? null : null;
   const receita = receitaFechada ?? receitaAnotai?.valor ?? null;
   const fonteReceita = receitaFechada !== null ? "dre" as const : receitaAnotai ? "anotai" as const : null;
   const receitaParcial = Boolean(receitaAnotai &&

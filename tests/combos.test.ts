@@ -130,3 +130,19 @@ it("mantém a cotação sem preço avulso e indica qualquer opção cujo custo e
   db.insumos.find(({ id }) => id === "x-burguer")!.precoPendente = true;
   expect(() => cotarCombo(db, combo, canal)).toThrow(/X Burguer 2\.0/);
 });
+
+it("usa o preço de cardápio do canal quando falta um preço avulso salvo", () => {
+  const { db, combo, canal } = montarComboComEscolha();
+  const burguer = db.produtos.find(({ id }) => id === "x-burguer")!;
+  const salvo = db.precos.find(({ produto_id }) => produto_id === burguer.id)!;
+  db.precos = db.precos.filter((preco) => preco !== salvo);
+  burguer.precoCardapio = 1700;
+  expect(cotarCombo(db, combo, canal).avulsos).toBe(4800);
+
+  burguer.precoCardapioCanal = "Delivery próprio";
+  expect(cotarCombo(db, combo, canal).avulsos).toBeNull();
+
+  burguer.precoCardapioCanal = "Salão";
+  db.precos.push(salvo);
+  expect(cotarCombo(db, combo, canal).avulsos).toBe(4400);
+});

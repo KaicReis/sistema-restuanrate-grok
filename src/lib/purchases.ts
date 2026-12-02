@@ -6,7 +6,7 @@ import { z } from "zod";
 import type { Database, Insumo, Unidade } from "./types";
 import Decimal from "decimal.js";
 import { numeroBR } from "./purchase-numbers";
-import { LIMITE_CENTAVOS_CAIXA, type MovimentoCaixa } from "./fluxo-caixa";
+import { dataAtualCaixa, LIMITE_CENTAVOS_CAIXA, type MovimentoCaixa } from "./fluxo-caixa";
 const numero = z.preprocess((v) => {
   try {
     return numeroBR(v);
@@ -215,8 +215,7 @@ export function confirmarCompra(
   if (conta) (db.movimentosCaixa ??= []).push(conta);
 }
 
-function contaDaCompra(compra: Compra, vencimento: string): MovimentoCaixa {
-  validarVencimento(vencimento);
+function dadosContaCompra(compra: Compra): Omit<MovimentoCaixa, "data" | "situacao" | "vencimento"> {
   const valorCentavos = new Decimal(resumoCompra(compra).total)
     .times(100)
     .toDecimalPlaces(0, Decimal.ROUND_HALF_UP)
@@ -228,14 +227,16 @@ function contaDaCompra(compra: Compra, vencimento: string): MovimentoCaixa {
     id: crypto.randomUUID(),
     restaurante_id: compra.restaurante_id,
     compra_id: compra.id,
-    vencimento,
-    data: vencimento,
     descricao: `Compra de ${compra.fornecedor.trim()}`.slice(0, 180).trimEnd(),
     tipo: "saida",
-    situacao: "previsto",
     categoria: "Fornecedores",
     valorCentavos,
   };
+}
+
+function contaDaCompra(compra: Compra, vencimento: string): MovimentoCaixa {
+  validarVencimento(vencimento);
+  return { ...dadosContaCompra(compra), data: vencimento, vencimento, situacao: "previsto" };
 }
 
 function validarVencimento(vencimento: string) {
@@ -265,6 +266,29 @@ export function alterarVencimentoCompra(
   }
   const conta = contaDaCompra(compra, vencimento);
   (db.movimentosCaixa ??= []).push(conta);
+}
+
+export function registrarPagamentoCompra(
+  db: Database,
+  compraId: string,
+  data: string,
+  hoje = dataAtualCaixa(),
+) {
+  const compra = db.compras?.find((item) => item.id === compraId);
+  if (!compra) throw new Error("Compra não encontrada.");
+  if (!z.iso.date().safeParse(data).success || data > hoje)
+    throw new Error("Informe uma data de pagamento válida até hoje.");
+  const atual = db.movimentosCaixa?.find((item) => item.compra_id === compraId);
+  if (atual?.situacao === "realizado") {
+    if (atual.data === data) return;
+    throw new Error("Esta compra já tem um pagamento no fluxo de caixa.");
+  }
+  if (atual) {
+    atual.data = data;
+    atual.situacao = "realizado";
+    return;
+  }
+  (db.movimentosCaixa ??= []).push({ ...dadosContaCompra(compra), data, situacao: "realizado" });
 }
 
 const normalizar = (s: string) =>

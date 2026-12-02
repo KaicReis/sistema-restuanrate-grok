@@ -2,6 +2,7 @@
 import { embalagensBoraPendentes, insumoArquivado } from "@/lib/insumos";
 import { confirmarExclusao } from "./ui";
 import { useMemo, useState } from "react";
+import Decimal from "decimal.js";
 import Image from "next/image";
 import {
   TriangleAlert,
@@ -623,24 +624,33 @@ function Preparos({ casa }: { casa: boolean }) {
       {resultados.length ? (
         <div className="preparos-grid">
           {resultados.map(({ preparo, pendente }) => {
+            const receita = "unidade" in preparo ? preparo : undefined;
+            const produto = "embalagem" in preparo ? preparo : undefined;
             let custo: string | undefined;
+            let detalhesReceita: { rendimento: string; custoUnitario: string; unidade: string } | undefined;
             try {
-              custo = dinheiro(
-                casa
-                  ? custoReceita(preparo as ReceitaCasa, insumos, db.receitas ?? [])
-                  : calcularCMV(
-                      {
-                        ...preparo,
-                        itens: preparo.itens.filter((item) => !item.canal),
-                      } as Produto,
-                      insumos,
-                      db.receitas,
-                    ),
-              );
+              if (receita) {
+                const unidade = unidadeUso(receita);
+                const custoUnitario = custoReceita(receita, insumos, db.receitas ?? []);
+                const rendimento = new Decimal(receita.rendimento).times(new Decimal(100).minus(receita.perda)).div(100);
+                const rendimentoNaUnidadeDeUso = rendimento.times(receita.unidade === unidade ? 1 : 1000);
+                const quantidade = rendimento.toNumber().toLocaleString("pt-BR", { maximumFractionDigits: 6 });
+                custo = dinheiro(custoUnitario.times(rendimentoNaUnidadeDeUso));
+                detalhesReceita = {
+                  rendimento: `${quantidade} ${receita.unidade}`,
+                  custoUnitario: moedaInsumo.format(custoUnitario.div(100).toNumber()),
+                  unidade,
+                };
+              } else if (produto) {
+                custo = dinheiro(calcularCMV(
+                  { ...produto, itens: produto.itens.filter((item) => !item.canal) },
+                  insumos,
+                  db.receitas,
+                ));
+              }
             } catch {
               // O status do preparo indica a composição que ainda precisa de revisão.
             }
-            const produto = "embalagem" in preparo ? preparo : undefined;
             const foto = casa ? undefined : fotosFicha[preparo.id];
             const IconeStatus = pendente ? Clock3 : CircleCheck;
             return (
@@ -671,11 +681,23 @@ function Preparos({ casa }: { casa: boolean }) {
                 </div>
                 <dl className="preparo-metrics">
                   <div>
-                    <dt>{casa ? "Custo por unidade de uso" : "Custo base"}</dt>
+                    <dt>{receita ? "Custo do lote" : "Custo base"}</dt>
                     <dd className={custo === undefined ? "preparo-sem-custo" : undefined}>
                       {custo ?? "A confirmar"}
                     </dd>
                   </div>
+                  {detalhesReceita && (
+                    <>
+                      <div>
+                        <dt>Rendimento líquido</dt>
+                        <dd>{detalhesReceita.rendimento}</dd>
+                      </div>
+                      <div>
+                        <dt>Custo por {detalhesReceita.unidade}</dt>
+                        <dd>{detalhesReceita.custoUnitario}</dd>
+                      </div>
+                    </>
+                  )}
                   {produto?.precoCardapio !== undefined && (
                     <div>
                       <dt>Preço do cardápio · {escopoPrecoCardapio(produto)}</dt>

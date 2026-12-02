@@ -33,6 +33,7 @@ export function FaturamentoMatriz({ setor }: { setor: string }) {
   const [canal, setCanal] = useState<CanalVenda | "todos">("todos");
   const { registro, venda, coberturaSalao, periodoAte, parcial, matrizDesatualizada, total: totalApurado } = resumoVendas(db, mes, setor);
   const grupo = setor === "a-vila";
+  const semDetalhamento = !registro || (!grupo && totalApurado === null);
   const setores = operacoes(db).filter((item) => grupo || item.id === setor);
   const canaisVisiveis = canais.filter(({ id }) => canal === "todos" || id === canal);
   const comTotal = canaisVisiveis.length > 1;
@@ -80,22 +81,22 @@ export function FaturamentoMatriz({ setor }: { setor: string }) {
             </p>
           )}
         </div>
-        {(!registro || grupo) && (
+        {(semDetalhamento || grupo) && (
           <div className="sales-hero-action">
-            {grupo && <ImportarPedidosAnotai key={mes} competencia={mes} />}
-            {!registro && <button type="button" className="button" onClick={() => {
+            {grupo && <ImportarPedidosAnotai key={`pedidos:${mes}`} competencia={mes} />}
+            {semDetalhamento && <button type="button" className="button" onClick={() => {
               const aviso = document.getElementById("vendas-detalhamento");
               aviso?.focus({ preventScroll: true });
               aviso?.scrollIntoView({ block: "nearest" });
             }}>Ver o que falta</button>}
-            {!registro && venda && <ImportarVendasSetorCanal key={mes} competencia={mes} />}
+            {semDetalhamento && venda && <ImportarVendasSetorCanal key={`setor-canal:${mes}`} competencia={mes} />}
           </div>
         )}
       </section>
       <Panel
         title={grupo ? "Vendas por setor e canal" : "Vendas por canal"}
         subtitle="Pedidos contabilizados no Anotaí, sem frete."
-        action={registro && (
+        action={!semDetalhamento && (
           <div className="faturamento-matriz-filtros">
               <label>
                 <span>Canal de venda</span>
@@ -107,12 +108,13 @@ export function FaturamentoMatriz({ setor }: { setor: string }) {
           </div>
         )}
       >
-        {!registro ? (
+        {semDetalhamento ? (
           <div className="faturamento-matriz-aviso" id="vendas-detalhamento" tabIndex={-1} role="status">
             <FileSpreadsheet size={19} aria-hidden="true" />
             <div>
               <strong>{matrizDesatualizada ? "Detalhamento a atualizar" : "Detalhamento pendente"} para {nomeMes(mes)}</strong>
               {matrizDesatualizada && <p>Os pedidos foram atualizados. Reimporte os arquivos do mesmo período para conferir os totais por setor.</p>}
+              {registro && <p>O detalhamento disponível não tem linhas conciliadas desta operação com cobertura no período.</p>}
               {!venda && <p>Primeiro, os totais de pedidos deste mês precisam estar disponíveis na gestão para conferir os arquivos do Anotaí.</p>}
               <p>Para separar as vendas, são necessários dois CSVs do mesmo mês: pedidos com canal de venda e itens com número e data do pedido, nome do produto e valor cobrado após descontos. O setor vem do catálogo do Gestão.</p>
               {grupo && setores.length > 0 && (
@@ -169,7 +171,7 @@ export function FaturamentoMatriz({ setor }: { setor: string }) {
               </table>
             </div>
             <p className="faturamento-matriz-cobertura">Valores cobrados nos itens de pedidos contabilizados, após descontos. O ticket médio do setor divide o subtotal pelo número de pedidos que contêm itens do setor, nos canais selecionados.</p>
-            {registro.linhas.some((item) => item.pedidos === undefined) && <p className="faturamento-matriz-cobertura">Reimporte os arquivos deste mês para calcular o ticket médio por setor.</p>}
+            {registro?.linhas.some((item) => item.pedidos === undefined) && <p className="faturamento-matriz-cobertura">Reimporte os arquivos deste mês para calcular o ticket médio por setor.</p>}
           </>
         )}
         {grupo && venda && registro && (

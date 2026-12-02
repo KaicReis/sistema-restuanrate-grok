@@ -1,5 +1,7 @@
 import { describe, it, expect } from "vitest";
-import { calcularCapital, type Capital } from "../src/lib/capital";
+import { calcularCapital, despesasRecorrentesCapital, type Capital } from "../src/lib/capital";
+import { novoDNA } from "../src/lib/storage/seed";
+import type { Database } from "../src/lib/types";
 const base: Capital = {
   restaurante_id: "bar",
   competencia: "2026-11",
@@ -16,6 +18,25 @@ const base: Capital = {
   ],
 };
 describe("capital de giro", () => {
+  it("herda despesas configuradas e leva o aluguel em conta uma única vez", () => {
+    const db: Database = {
+      version: 2,
+      restaurantes: [{ id: "bora", nome: "Bora", regime: "Simples" }],
+      dnas: [{
+        ...novoDNA("bora", "2026-11"),
+        fixosConfigurados: true,
+        fixos: [
+          { id: "equipe", categoria: "Pessoal", descricao: "Equipe", natureza: "operacional", valor: 434_655 },
+          { id: "rateio-aluguel", categoria: "Aluguel", descricao: "Aluguel", natureza: "operacional", valor: 175_000 },
+        ],
+      }],
+      alugueis: [{ competencia: "2026-11", valor: 175_000, regra: "fixo", percentuais: { bora: 100 } }],
+      canais: [], insumos: [], produtos: [], precos: [],
+    };
+    expect(despesasRecorrentesCapital(db, "bora", "2026-12")).toEqual({ fixos: 434_655, aluguel: 175_000 });
+    expect(despesasRecorrentesCapital(db, "bora", "2026-10")).toEqual({ fixos: undefined, aluguel: undefined });
+  });
+
   it("pondera PMR e inclui aluguel e reserva em centavos", () => {
     const r = calcularCapital(base);
     expect(r.pmr).toBe(15);

@@ -1,6 +1,7 @@
 "use client";
 
 import { dinheiro } from "@/lib/dna";
+import { resumoVendas } from "@/lib/resumo-vendas";
 import { operacoes } from "@/lib/v2";
 import { useSistema } from "./context";
 import { Panel } from "./ui";
@@ -19,6 +20,20 @@ const motivoPendente = {
   setor: "Setor do pedido a identificar",
   produto: "Produto a identificar",
 };
+
+export function DetalhesVendasEstimadas({ setor }: { setor: string }) {
+  const { db, mes } = useSistema();
+  const abrirPorPadrao = setor !== "a-vila" && db.vendasSetoresEstimadas?.some((venda) =>
+    venda.competencia === mes && venda.setores.some((linha) => linha.restaurante_id === setor && linha.unidades > 0),
+  ) && resumoVendas(db, mes, setor).total === null;
+
+  return (
+    <details className="panel vendas-disclosure" open={abrirPorPadrao}>
+      <summary>Ver estimativa de vendas (não realizada)</summary>
+      <VendasEstimadasSetor setor={setor} />
+    </details>
+  );
+}
 
 export function VendasEstimadasSetor({ setor }: { setor: string }) {
   const { db, mes } = useSistema();

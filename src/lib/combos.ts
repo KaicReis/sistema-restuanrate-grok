@@ -1,6 +1,6 @@
 import Decimal from "decimal.js";
 import { dnaParaPrecificacao } from "./base-precificacao";
-import { calcularMargens, calcularPrecoDNA, custoUnidadeUso, entradaPreco, escopoCanal, insumoDeEmbalagem } from "./dna";
+import { calcularMargens, calcularPrecoDNA, custoUnidadeUso, entradaPreco, escopoCanal, insumoDeEmbalagem, precoCardapioNoCanal } from "./dna";
 import type { Canal, Database, Registro } from "./types";
 import { dnaComRateio, insumosMes } from "./v2";
 
@@ -38,7 +38,7 @@ export function cotarCombo(db: Database, combo: Combo, canal: Canal) {
         : produto;
       const avulso = db.precos.find((p) =>
         p.canal_id === canal.id && p.produto_id === produto_id && p.restaurante_id === combo.restaurante_id,
-      )?.valor;
+      )?.valor ?? (precoCardapioNoCanal(produto, canal) || undefined);
       return { produto, avulso, entrada: entradaPreco(dna, canal, ficha, insumos, db.receitas) };
     } catch {
       throw new Error(`Revise os ingredientes e custos de ${produto.nome}.`);
