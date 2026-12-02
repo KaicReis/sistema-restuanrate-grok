@@ -76,7 +76,7 @@ export async function lerDebitosOfx(ofx: string) {
       const id = "ofx-" + Array.from(new Uint8Array(hash), (n) => n.toString(16).padStart(2, "0")).join("");
       const partes = [campo(linha, "NAME"), campo(linha, "MEMO")].filter(Boolean);
       const descricao = ([...new Set(partes)].join(" · ") || "Débito do extrato")
-        .replace(/[\u0000-\u001f\u007f\s]+/g, " ").trim().slice(0, 180).trimEnd() || "Débito do extrato";
+        .replace(/[\p{Cc}\s]+/gu, " ").trim().slice(0, 180).trimEnd() || "Débito do extrato";
       const anterior = porId.get(id);
       if (anterior && (anterior.data !== data || anterior.valorCentavos !== -valor))
         throw new Error("O OFX tem um mesmo identificador com data ou valor diferente.");
