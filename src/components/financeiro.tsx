@@ -14,6 +14,7 @@ import {
   baseEquilibrio,
   calcularEquilibrio,
   demonstrativo,
+  ultimaReceitaDisponivelDre,
   type FechamentoFinanceiro,
 } from "@/lib/financeiro";
 import { operacoes } from "@/lib/v2";
@@ -28,6 +29,12 @@ const camposFechamento = [
   { nome: "impostos", rotulo: "Impostos sobre vendas" },
   { nome: "fixos", rotulo: "Despesas fixas sem aluguel compartilhado" },
 ] as const;
+
+const mesDre = new Intl.DateTimeFormat("pt-BR", { month: "long", year: "numeric", timeZone: "UTC" });
+
+function nomeCompetencia(competencia: string) {
+  return mesDre.format(new Date(`${competencia}-01T12:00:00Z`));
+}
 
 const linhasDre = [
   { chave: "receitaBruta", rotulo: "Vendas brutas" },
@@ -84,10 +91,15 @@ export function Dre() {
   const [erro, setErro] = useState("");
   const consolidado = restaurante.id === "a-vila";
   const resultado = demonstrativo(db, mes, restaurante.id);
-  const { receitaAnotai, receitaEstimada } = resultado;
+  const { receitaAnotai, receitaEstimada, impostosEstimados, aliquotaReferencia } = resultado;
+  const receitaLiquidaEstimada = receitaEstimada?.aposAbatimentos ?? null;
   const tituloReceita = receitaAnotai ? "Receita registrada no Anotaí" :
-    receitaEstimada ? "Receita estimada" : "Receita após abatimentos";
-  const valorReceita = resultado.receita ?? receitaEstimada?.valor ?? null;
+    receitaLiquidaEstimada !== null ? "Receita estimada após abatimentos" : "Receita após abatimentos";
+  const valorReceita = resultado.receita ?? receitaLiquidaEstimada;
+  const vendasBrutas = resultado.receitaBruta ?? receitaEstimada?.valor ?? null;
+  const ultimaReceita = !consolidado && valorReceita === null && vendasBrutas === null
+    ? ultimaReceitaDisponivelDre(db, mes, restaurante.id)
+    : null;
   const fechamento = db.fechamentosFinanceiros?.find(
     (registro) =>
       registro.competencia === mes &&
@@ -144,7 +156,7 @@ export function Dre() {
             <h2 id="dre-resumo">
               <FileSpreadsheet size={21} aria-hidden="true" /> Resultado do mês
             </h2>
-            <p>Movimentação econômica da competência.</p>
+            <p>{nomeCompetencia(mes)}</p>
           </div>
           {!consolidado && (
             <button
@@ -161,9 +173,11 @@ export function Dre() {
         </div>
         <div className="financeiro-metrics">
           <div>
-            <span>{tituloReceita}</span>
+            <span>{valorReceita === null && vendasBrutas !== null
+              ? receitaEstimada ? "Vendas brutas estimadas" : "Vendas brutas"
+              : tituloReceita}</span>
             <strong>
-              <Valor value={valorReceita} />
+              <Valor value={valorReceita ?? vendasBrutas} />
             </strong>
           </div>
           <div>
@@ -180,6 +194,18 @@ export function Dre() {
           </div>
         </div>
       </section>
+
+      {ultimaReceita && (
+        <div className="notice financeiro-notice">
+          <p>
+            Aguardando vendas de {nomeCompetencia(mes)}. Em {nomeCompetencia(ultimaReceita.competencia)},
+            há {dinheiro(ultimaReceita.valor)} de receita {ultimaReceita.fonte}.{" "}
+            <button type="button" className="text-button" onClick={() => selecionar(restaurante.id, ultimaReceita.competencia)}>
+              Ver DRE de {nomeCompetencia(ultimaReceita.competencia)}
+            </button>
+          </p>
+        </div>
+      )}
 
       {resultado.resultado === null && (
         <div className="notice warning financeiro-notice">
@@ -206,7 +232,7 @@ export function Dre() {
 
       <Panel
         title="Demonstrativo gerencial"
-        subtitle="Vendas, descontos, estornos, impostos e despesas são valores da competência."
+        subtitle={`${restaurante.nome} · ${nomeCompetencia(mes)}`}
       >
         <dl className="financeiro-dre">
           {linhasDre.filter(({ chave }) => !receitaAnotai || !["receitaBruta", "descontos", "estornos"].includes(chave)).map((linha) => (
@@ -217,13 +243,19 @@ export function Dre() {
               }
             >
               <dt>
-                {linha.chave === "receita" ? tituloReceita : linha.rotulo}
+                {linha.chave === "receita" ? tituloReceita :
+                  linha.chave === "receitaBruta" && receitaEstimada ? "Vendas brutas estimadas" :
+                  linha.chave === "impostos" && impostosEstimados !== null ? "Impostos estimados sobre vendas" :
+                  linha.rotulo}
                 {linha.chave === "receita" && receitaAnotai && <small>Finalizados e expirados pagos · Sem frete</small>}
-                {linha.chave === "receita" && receitaEstimada && (
+                {linha.chave === "receitaBruta" && receitaEstimada && (
                   <small>
                     {receitaEstimada.unidades.toLocaleString("pt-BR")} unidades × preços do cardápio
                     {receitaEstimada.periodoAte && ` · Itens até ${receitaEstimada.periodoAte.slice(8, 10)}/${receitaEstimada.periodoAte.slice(5, 7)}`}
                   </small>
+                )}
+                {linha.chave === "impostos" && resultado.impostos === null && aliquotaReferencia !== null && (
+                  <small>Alíquota de referência do DNA mensal · {percentual(aliquotaReferencia / 100)}</small>
                 )}
                 {linha.chave === "fixos" && resultado.fonteFixos === "dna" && (
                   <small>Inclui despesas recorrentes do DNA mensal</small>
@@ -234,7 +266,10 @@ export function Dre() {
               </dt>
               <dd>
                 <Valor
-                  value={linha.chave === "receita" ? valorReceita : resultado[linha.chave]}
+                  value={linha.chave === "receita" ? valorReceita :
+                    linha.chave === "receitaBruta" ? vendasBrutas :
+                    linha.chave === "impostos" ? resultado.impostos ?? impostosEstimados :
+                    resultado[linha.chave]}
                   subtrair={"subtrair" in linha}
                 />
               </dd>
