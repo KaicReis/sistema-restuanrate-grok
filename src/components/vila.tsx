@@ -1,16 +1,7 @@
 "use client";
-import { insumoArquivado } from "@/lib/insumos";
 import { useState } from "react";
 import { Building2, ChartColumnIncreasing, Settings2 } from "lucide-react";
-import { preparoPendente } from "./readiness";
-import {
-  consolidar,
-  operacoes,
-  rateioAluguel,
-  operacoesDoAluguel,
-  insumosMes,
-  dnaComRateio,
-} from "@/lib/v2";
+import { consolidar, rateioAluguel, operacoesDoAluguel } from "@/lib/v2";
 import { dinheiro, percentual, paraCentavos } from "@/lib/dna";
 import { demonstrativo } from "@/lib/financeiro";
 import { aluguelVigente } from "@/lib/rateio";
@@ -39,25 +30,12 @@ export function Vila() {
   ])].filter((data) => data <= mes).sort().slice(-12);
   const historico = meses.map((data) => ({ data, dre: demonstrativo(db, data, "a-vila") }));
   const maiorReceita = Math.max(1, ...historico.map(({ dre }) => dre.receita ?? 0));
-  const receitaAnotai = c.receitaAnotai;
-  const metrics = [
-    [receitaAnotai ? "Receita registrada no Anotaí" : "Receita após abatimentos", c.receita === null ? "Pendente" : dinheiro(c.receita)],
-    ["Margem operacional", c.margem === null ? "Pendente" : percentual(c.margem)],
-    [
-      "CMV consolidado",
-      c.cmv === null || !c.receita || c.receitaParcial
-        ? "Pendente" : percentual(c.cmv / c.receita),
-    ],
-    ["Fixos cadastrados com aluguel", dinheiro(c.fixos)],
-    ["Ponto de equilíbrio", c.equilibrio === null ? "Pendente" : dinheiro(c.equilibrio)],
-    ["Resultado operacional", c.lucro === null ? "Pendente" : dinheiro(c.lucro)],
-  ];
   return (
     <div className="consolidado-workspace">
       <div className="consolidado-summary">
         <div>
           <span className="consolidado-label"><Building2 size={16} aria-hidden="true" /> Todas as operações</span>
-          <h2>Visão geral da Vila</h2>
+          <h2>Histórico e rateio da Vila</h2>
           <p>{c.rows.map(({ nome }) => nome).join(" · ")}</p>
         </div>
         <div className="reports-overview-actions">
@@ -82,49 +60,11 @@ export function Vila() {
         <summary>Ver totais por canal e histórico da Vila (sem separar por setor)</summary>
         <VendasAnotai detalhado />
       </details>
-      <h2 className="vila-dna-indicadores">Financeiro e DRE do mês</h2>
-      <div className="consolidado-metrics">
-        {metrics.map(([label, value]) => (
-          <div className="stat" key={label}>
-            <span>{label}</span>
-            <strong
-              className={
-                label === "Margem operacional" && c.margem !== null
-                  ? c.margem < 0
-                    ? "negative"
-                    : "positive"
-                  : ""
-              }
-            >
-              {value}
-            </strong>
-            {label === "Ponto de equilíbrio" && (
-              <button type="button" className="text-button" onClick={() => ir("equilibrio")}>
-                Abrir ponto de equilíbrio
-              </button>
-            )}
-          </div>
-        ))}
-      </div>
-      <div className="notice">
-        <p>
-          Margem e resultado vêm do DRE da competência. Os fixos cadastrados incluem o aluguel e podem conter estimativas.{" "}
-          <button type="button" className="text-button" onClick={() => ir("dre")}>Ver DRE do mês</button>
-        </p>
-        {receitaAnotai && (
-          <p>
-            A receita do Anotaí soma os pedidos finalizados e os expirados confirmados como pagos, sem frete.
-            {receitaAnotai.periodoAte && ` Dados até ${receitaAnotai.periodoAte.slice(8, 10)}/${receitaAnotai.periodoAte.slice(5, 7)}.`}
-            {receitaAnotai.coberturaSalao === "ausente" && " Sem cobertura do salão."}
-            {receitaAnotai.coberturaSalao === "parcial" && " Cobertura parcial do salão."}
-          </p>
-        )}
-        {criterio === "fixo-provisorio" && <p>Aluguel rateado pelos percentuais cadastrados enquanto falta faturamento realizado por setor.</p>}
-        {criterio === "igual-provisorio" && <p>Aluguel provisoriamente dividido em partes iguais entre as operações participantes. O rateio usa o faturamento realizado quando todos os valores estiverem disponíveis.</p>}
-      </div>
+      {criterio === "fixo-provisorio" && <p className="notice">Aluguel rateado pelos percentuais cadastrados enquanto falta faturamento realizado por setor.</p>}
+      {criterio === "igual-provisorio" && <p className="notice">Aluguel provisoriamente dividido em partes iguais entre as operações participantes. O rateio usa o faturamento realizado quando todos os valores estiverem disponíveis.</p>}
       <Panel
         title="Receita no DRE por operação"
-        subtitle="Valores realizados no DRE de cada operação."
+        subtitle="Receita registrada por operação na competência."
       >
         {c.rows.some((r) => r.receita === null) && (
           <p className="empty-chart">Os setores com receita pendente ficam sem barra até completar o DRE.</p>
@@ -181,77 +121,13 @@ export function Vila() {
           </div>
         )}
       </Panel>
-      <Panel title="Alertas e pendências">
-        {c.alertas.map((a, i) => (
-          <p className="negative" key={i}>
-            {a}
-          </p>
-        ))}
-        {!c.alertas.length && (
-          <p>Nenhum alerta calculável nesta competência.</p>
-        )}
-        {operacoes(db).map((r) => {
-          const dna = dnaComRateio(db, r.id, mes);
-          const faltas = [
-            !dna.faturamento && "faturamento",
-            dna.cmvReal === undefined && "CMV mensal",
-            dna.variaveisReais === undefined && "custos variáveis",
-          ].filter(Boolean);
-          return (
-            <div className="operation-pending" key={r.id}>
-              <strong>{r.nome}</strong>
-              {faltas.length > 0 && (
-                <p>
-                  Falta informar: {faltas.join(", ")}.{" "}
-                  <button
-                    className="text-button"
-                    onClick={() => {
-                      selecionar(r.id);
-                      ir("dna");
-                    }}
-                  >
-                    Completar DNA ↗
-                  </button>
-                </p>
-              )}
-              {(["insumos", "fichas", "receitas"] as const).map((page) => {
-                const count =
-                  page === "insumos"
-                    ? insumosMes(db, mes).filter(
-                        (i) => i.restaurante_id === r.id && i.precoPendente && !insumoArquivado(i),
-                      ).length
-                    : (page === "fichas"
-                        ? db.produtos
-                        : (db.receitas ?? [])
-                      ).filter(
-                        (p) =>
-                          p.restaurante_id === r.id &&
-                          preparoPendente(db, mes, p, page === "receitas"),
-                      ).length;
-                return (
-                  <button
-                    className="button"
-                    key={page}
-                    onClick={() => {
-                      selecionar(r.id);
-                      ir(page, "pendentes");
-                    }}
-                  >
-                    {count} {page} pendentes ↗
-                  </button>
-                );
-              })}
-            </div>
-          );
-        })}
-        {Boolean(db.legadoV1) && (
-          <p className="muted">
-            Migração v1 preservada no backup. Cadastros antigos da A Vila foram
-            vinculados ao Nativo’s. Revise no backup as despesas antigas da A
-            Vila (fora o aluguel), cuja operação não foi presumida.
-          </p>
-        )}
-      </Panel>
+      {Boolean(db.legadoV1) && (
+        <p className="notice">
+          Migração v1 preservada no backup. Cadastros antigos da A Vila foram
+          vinculados ao Nativo’s. Revise no backup as despesas antigas da A
+          Vila (fora o aluguel), cuja operação não foi presumida.
+        </p>
+      )}
       {config && (
         <Modal
           title="Aluguel compartilhado · A Vila"

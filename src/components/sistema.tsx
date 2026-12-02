@@ -42,6 +42,7 @@ import { Canais, Restaurantes } from "./cadastros";
 import { Vila } from "./vila";
 import { Relatorios } from "./relatorios";
 import { FaturamentoMatriz } from "./faturamento-matriz";
+import { PainelGestao } from "./painel-gestao";
 import { dnaComRateio } from "@/lib/v2";
 import { Insumos, Fichas, Receitas } from "./producao";
 import { Combos } from "./combos";
@@ -87,7 +88,7 @@ const paginasConsulta = new Set<Page>(["visao", "relatorios", "dre", "equilibrio
 // Estes editores inicializam os campos a partir dos dados carregados.
 const paginasComCamposLocais = new Set<Page>(["dna", "capital", "precos"]);
 const ordemOperacoes = ["a-vila", "bora", "nativos", "bar"];
-type Selecao = { id: string; mes: string; page: Page };
+type Selecao = { id: string; mes: string; page: Page; filtro: string };
 
 function manterSelecao(selecao: Selecao, db: Database): Selecao {
   if (db.restaurantes.some((r) => r.id === selecao.id)) return selecao;
@@ -108,10 +109,9 @@ function preparar(db: Database, id: string, mes: string) {
 }
 export default function Sistema() {
   const cloud = useCloud();
-  const [filtro, setFiltro] = useState("todos");
   const [backupMenu, setBackupMenu] = useState(false);
-  const [selecao, setSelecao] = useState<Selecao>(() => ({ id: "", mes: competenciaAtual(), page: "visao" }));
-  const { id, mes, page } = selecao;
+  const [selecao, setSelecao] = useState<Selecao>(() => ({ id: "", mes: competenciaAtual(), page: "visao", filtro: "todos" }));
+  const { id, mes, page, filtro } = selecao;
   const [db, setDb] = useState<Database | null>(null),
     [menu, setMenu] = useState(false),
     [message, setMessage] = useState(""),
@@ -186,18 +186,21 @@ export default function Sistema() {
       return false;
     }
   }
-  function selecionar(next: string, month = mes) {
-    if (!atual.current || !month) return;
+  function prepararNavegacao(destino: Selecao) {
+    if (!destino.mes || !atual.current?.restaurantes.some((r) => r.id === destino.id)) return false;
     if (
       document.querySelector('[data-dirty="true"]') &&
       !confirm("Há alterações sem salvar. Sair assim mesmo?")
     )
-      return;
+      return false;
+    return paginasConsulta.has(destino.page) || prepararEdicao(destino.id, destino.mes);
+  }
+  function selecionar(next: string, month = mes) {
     const mudarParaVisao = next !== id &&
       (next === "a-vila" || id === "a-vila") &&
       !paginasConsolidado.includes(page);
-    if (!mudarParaVisao && !paginasConsulta.has(page) && !prepararEdicao(next, month)) return;
-    setSelecao({ id: next, mes: month, page: mudarParaVisao ? "visao" : page });
+    const destino: Selecao = { ...selecao, id: next, mes: month, page: mudarParaVisao ? "visao" : page };
+    if (prepararNavegacao(destino)) setSelecao(destino);
   }
   function prepararEdicao(operacao: string, month: string) {
     if (!atual.current) return false;
@@ -297,17 +300,15 @@ export default function Sistema() {
   const restaurante =
       db.restaurantes.find((r) => r.id === id) ?? db.restaurantes[0],
     dna = dnaComRateio(db, restaurante.id, mes);
-  const ir = (p: Page, filter = "todos") => {
-    if (
-      document.querySelector('[data-dirty="true"]') &&
-      !confirm("Há alterações sem salvar. Sair assim mesmo?")
-    )
-      return;
-    if (!paginasConsulta.has(p) && !prepararEdicao(id, mes)) return;
-    setFiltro(filter);
-    setSelecao((anterior) => ({ ...anterior, page: p }));
+  const ir = (p: Page, filter = "todos", operacaoId?: string) => {
+    const destino: Selecao = { id: operacaoId ?? restaurante.id, mes, page: p, filtro: filter };
+    if (destino.id === "a-vila" && !paginasConsolidado.includes(p)) return;
+    if (!prepararNavegacao(destino)) return;
+    setSelecao((anterior) => operacaoId === undefined
+      ? { ...anterior, page: p, filtro: filter }
+      : destino);
     setMenu(false);
-    if (menu) {
+    if (menu || operacaoId !== undefined) {
       requestAnimationFrame(() => {
         document.getElementById("conteudo")?.focus();
       });
@@ -550,7 +551,12 @@ export default function Sistema() {
               key={`${id}:${mes}:${page}:${filtro}:${revisao}:${paginasComCamposLocais.has(page) ? revisaoNuvem : 0}`}
               className="page-content"
             >
-              {page === "visao" && <FaturamentoMatriz setor={restaurante.id} />}
+              {page === "visao" && (
+                <>
+                  <PainelGestao />
+                  <FaturamentoMatriz setor={restaurante.id} />
+                </>
+              )}
               {page === "relatorios" ? (
                 <Relatorios />
               ) : page === "dre" ? (

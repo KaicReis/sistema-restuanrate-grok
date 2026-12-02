@@ -24,7 +24,7 @@ export interface AppContext {
   dna: DNA;
   atualizar: (change: (draft: Database) => void, mensagem?: string) => boolean;
   filtro: string;
-  ir: (page: Page, filtro?: string) => void;
+  ir: (page: Page, filtro?: string, operacaoId?: string) => void;
   avisar: (text: string) => void;
   selecionar: (id: string, mes?: string) => void;
 }

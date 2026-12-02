@@ -60,11 +60,11 @@ function IndicadorCaixa({
 }
 
 export function FluxoCaixa() {
-  const { db, restaurante, mes, atualizar } = useSistema();
+  const { db, restaurante, mes, atualizar, filtro: filtroDestino } = useSistema();
   const [abertura, setAbertura] = useState<Restaurante | null>(null);
   const [editar, setEditar] = useState<MovimentoCaixa | "novo" | null>(null);
   const [importarExtrato, setImportarExtrato] = useState(false);
-  const [filtro, setFiltro] = useState("todos");
+  const [filtro, setFiltro] = useState(filtroDestino === "vencidas" ? "vencidas" : "todos");
   const [erro, setErro] = useState("");
   const consolidado = restaurante.grupo || restaurante.id === "a-vila";
   const lista = consolidado ? operacoes(db) : [restaurante];
@@ -80,7 +80,8 @@ export function FluxoCaixa() {
     (movimento) =>
       filtro === "todos" ||
       filtro === movimento.situacao ||
-      (filtro === "a-pagar" && movimento.tipo === "saida" && movimento.situacao === "previsto"),
+      ((filtro === "a-pagar" || (filtro === "vencidas" && movimento.data < hoje)) &&
+        movimento.tipo === "saida" && movimento.situacao === "previsto"),
   );
   const nomes = new Map(lista.map((operacao) => [operacao.id, operacao.nome]));
   const faltaSaldo = lista.filter((r) => !caixa.abertura.has(r.id));
@@ -92,6 +93,7 @@ export function FluxoCaixa() {
       mes === hoje.slice(0, 7) &&
       m.situacao === "previsto" &&
       m.data < mes + "-01" &&
+      (filtro !== "vencidas" || m.tipo === "saida") &&
       nomes.has(m.restaurante_id),
   );
 
@@ -238,6 +240,7 @@ export function FluxoCaixa() {
             <select value={filtro} onChange={(e) => setFiltro(e.target.value)}>
               <option value="todos">Todos os lançamentos</option>
               <option value="a-pagar">Contas a pagar</option>
+              <option value="vencidas">Contas vencidas</option>
               <option value="previsto">Previstos</option>
               <option value="realizado">Realizados</option>
             </select>
