@@ -1,17 +1,11 @@
 "use client";
 import { confirmarExclusao } from "./ui";
-import { preparoPendente } from "./readiness";
 import { useCloud } from "./cloud";
-import { insumoArquivado } from "@/lib/insumos";
-import { insumosMes } from "@/lib/v2";
 import { Numeric } from "./numeric";
 import { useState, useRef, useEffect } from "react";
 import {
   ArrowRight,
   ArrowUpRight,
-  Check,
-  ChevronRight,
-  Circle,
   CircleDollarSign,
   Copy,
   Plus,
@@ -67,28 +61,6 @@ export function Overview() {
     margem: dna.margem / 100,
     cmvIngredientes: 0,
   });
-  const produtos = db.produtos.filter((p) => p.restaurante_id === restaurante.id);
-  const insumos = insumosMes(db, dna.competencia).filter(
-    (i) => i.restaurante_id === restaurante.id,
-  );
-  const receitas = (db.receitas ?? []).filter((r) => r.restaurante_id === restaurante.id);
-  const pendencias = [
-    {
-      label: "Insumos sem preço",
-      total: insumos.filter((i) => i.precoPendente && !insumoArquivado(i)).length,
-      page: "insumos" as const,
-    },
-    {
-      label: "Fichas incompletas",
-      total: produtos.filter((p) => preparoPendente(db, dna.competencia, p)).length,
-      page: "fichas" as const,
-    },
-    {
-      label: "Receitas a confirmar",
-      total: receitas.filter((r) => preparoPendente(db, dna.competencia, r, true)).length,
-      page: "receitas" as const,
-    },
-  ];
   const parts = result.viavel
     ? [
         { name: "Fixos operacionais", value: result.percentualFixos, color: "#17483b" },
@@ -148,115 +120,57 @@ export function Overview() {
         </div>
       </section>
 
-      <div className="overview-body">
-        <Panel
-          title="Para onde vão R$ 100 do faturamento?"
-          subtitle="Distribuição por canal de venda."
-          action={
-            <select
-              aria-label="Canal para distribuição"
-              value={canal?.id ?? ""}
-              onChange={(e) => setCanal(e.target.value)}
-              disabled={!canais.length}
-            >
-              {canais.length ? canais.map((c) => (
-                <option key={c.id} value={c.id}>{c.nome}</option>
-              )) : <option value="">Sem canais</option>}
-            </select>
-          }
-        >
-          {result.viavel ? (
-            <>
-              <div className="overview-allocation" aria-hidden="true">
-                {parts.map(({ name, value, color }) => (
-                  <span key={name} style={{ flexGrow: value, backgroundColor: color }} />
-                ))}
-              </div>
-              <dl className="overview-allocation-legend">
-                {parts.map(({ name, value, color }) => (
-                  <div key={name}>
-                    <dt><i style={{ backgroundColor: color }} />{name}</dt>
-                    <dd>{dinheiro(value * 10000)}</dd>
-                  </div>
-                ))}
-              </dl>
-              <p className="overview-allocation-note">
-                O CMV disponível cobre ingredientes, embalagem e custo por unidade do canal.
-              </p>
-            </>
-          ) : (
-            <div className="overview-empty">
-              <Target size={24} aria-hidden="true" />
-              <div>
-                <h3>{faturamentoPrecificacao ? "A margem desejada não cabe neste cenário" : "Defina a receita de referência"}</h3>
-                <p>
-                  {faturamentoPrecificacao
-                    ? "Revise faturamento, despesas ou taxas para calcular quanto sobra para o custo direto."
-                    : "Confira as vendas usadas na base de precificação para ver como cada R$ 100 são distribuídos."}
-                </p>
-                <button type="button" className="text-button" onClick={() => ir(faturamentoPrecificacao ? "dna" : "precos")}>
-                  {faturamentoPrecificacao ? "Ajustar DNA" : "Ver base de faturamento"}
-                </button>
-              </div>
+      <Panel
+        title="Para onde vão R$ 100 do faturamento?"
+        subtitle="Distribuição por canal de venda."
+        action={
+          <select
+            aria-label="Canal para distribuição"
+            value={canal?.id ?? ""}
+            onChange={(e) => setCanal(e.target.value)}
+            disabled={!canais.length}
+          >
+            {canais.length ? canais.map((c) => (
+              <option key={c.id} value={c.id}>{c.nome}</option>
+            )) : <option value="">Sem canais</option>}
+          </select>
+        }
+      >
+        {result.viavel ? (
+          <>
+            <div className="overview-allocation" aria-hidden="true">
+              {parts.map(({ name, value, color }) => (
+                <span key={name} style={{ flexGrow: value, backgroundColor: color }} />
+              ))}
             </div>
-          )}
-        </Panel>
-
-        <Panel title="Cadastros para revisar" subtitle="Abra a lista filtrada de cada pendência.">
-          <ul className="overview-reviews">
-            {pendencias.map(({ label, total, page }) => (
-              <li key={page}>
-                <button type="button" onClick={() => ir(page, "pendentes")}>
-                  <span>{label}</span>
-                  <strong className={total ? "has-pending" : ""}>{total}</strong>
-                  <ChevronRight size={16} aria-hidden="true" />
-                </button>
-              </li>
-            ))}
-          </ul>
-        </Panel>
-      </div>
-
-      <Panel title="Da configuração à precificação">
-        <div className="overview-checklist">
-          {[
-            {
-              title: "Base de faturamento",
-              text: "Vendas dos meses encerrados",
-              done: faturamentoPrecificacao > 0,
-              page: "precos" as const,
-            },
-            {
-              title: "Insumos",
-              text: "Preços de compra e rendimento",
-              done: insumos.length > 0,
-              page: "insumos" as const,
-            },
-            {
-              title: "Fichas técnicas",
-              text: "Custo de cada produto por porção",
-              done: produtos.length > 0,
-              page: "fichas" as const,
-            },
-            {
-              title: "Precificação",
-              text: "Margem e preços em cada canal",
-              done: db.precos.some((p) => p.restaurante_id === restaurante.id),
-              page: "precos" as const,
-            },
-          ].map(({ title, text, done, page }) => (
-            <button type="button" key={title} onClick={() => ir(page)}>
-              <span className={done ? "is-started" : ""} aria-label={done ? "Dados cadastrados" : "A configurar"}>
-                {done ? <Check size={16} aria-hidden="true" /> : <Circle size={14} aria-hidden="true" />}
-              </span>
-              <div>
-                <strong>{title}</strong>
-                <small>{text}</small>
-              </div>
-              <ChevronRight size={15} aria-hidden="true" />
-            </button>
-          ))}
-        </div>
+            <dl className="overview-allocation-legend">
+              {parts.map(({ name, value, color }) => (
+                <div key={name}>
+                  <dt><i style={{ backgroundColor: color }} />{name}</dt>
+                  <dd>{dinheiro(value * 10000)}</dd>
+                </div>
+              ))}
+            </dl>
+            <p className="overview-allocation-note">
+              O CMV disponível cobre ingredientes, embalagem e custo por unidade do canal.
+            </p>
+          </>
+        ) : (
+          <div className="overview-empty">
+            <Target size={24} aria-hidden="true" />
+            <div>
+              <h3>{faturamentoPrecificacao ? "A margem desejada não cabe neste cenário" : "Defina a receita de referência"}</h3>
+              <p>
+                {faturamentoPrecificacao
+                  ? "Revise faturamento, despesas ou taxas para calcular quanto sobra para o custo direto."
+                  : "Confira as vendas usadas na base de precificação para ver como cada R$ 100 são distribuídos."}
+              </p>
+              <button type="button" className="text-button" onClick={() => ir(faturamentoPrecificacao ? "dna" : "precos")}>
+                {faturamentoPrecificacao ? "Ajustar DNA" : "Ver base de faturamento"}
+              </button>
+            </div>
+          </div>
+        )}
       </Panel>
     </div>
   );
