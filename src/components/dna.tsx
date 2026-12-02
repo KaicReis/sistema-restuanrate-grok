@@ -23,17 +23,18 @@ import {
 import {
   calcularPrecoDNA,
   dinheiro,
+  escopoCanal,
   fixosOperacionais,
   percentual,
   paraCentavos,
   taxaCanal,
 } from "@/lib/dna";
 import { competenciaAtual, historicoVila, novosCanais } from "@/lib/storage/seed";
-import type { CustoFixo } from "@/lib/types";
+import type { CustoFixo, Database, DNA } from "@/lib/types";
 import { baseEfetivaPrecificacao, dnaParaPrecificacao } from "@/lib/base-precificacao";
 import { fixosOperacionaisVigentes } from "@/lib/fixos";
 import { useSistema } from "./context";
-import { VendasEstimadasSetor } from "./vendas-estimadas-setor";
+import { DetalhesVendasEstimadas } from "./vendas-estimadas-setor";
 import { Field, Money, Panel, Modal, formNumber, formString } from "./ui";
 export function Overview() {
   const { db, dna, restaurante, ir } = useSistema();
@@ -45,6 +46,19 @@ export function Overview() {
   const fixos = fixosOperacionais(dna);
   const base = baseEfetivaPrecificacao(db, restaurante.id, dna.competencia, competenciaAtual());
   const faturamentoPrecificacao = base?.valor ?? 0;
+  let descricaoBase = "Aguardando dados de vendas";
+  if (base?.modo === "automatica") {
+    const estimativas = base.meses.filter(({ fonte }) => fonte === "estimativa" || fonte === "estimativa_parcial");
+    const meses = `${base.meses.length} ${base.meses.length === 1 ? "mês anterior" : "meses anteriores"}`;
+    const fontes = estimativas.length === 0 ? "vendas realizadas" : estimativas.length === base.meses.length
+      ? "estimativas por itens" : "vendas realizadas e estimativas por itens";
+    const cobertura = estimativas.some(({ fonte }) => fonte === "estimativa_parcial") ? " · cobertura parcial em estimativas" : "";
+    descricaoBase = `Média de ${meses} · ${fontes}${cobertura}`;
+  } else if (base?.modo === "manual") {
+    descricaoBase = "Referência manual da operação";
+  } else if (base?.modo === "media") {
+    descricaoBase = `Média de ${base.ano} salva anteriormente`;
+  }
   const result = calcularPrecoDNA({
     faturamentoReferencia: faturamentoPrecificacao,
     custosFixosOperacionais: fixos,
@@ -87,10 +101,7 @@ export function Overview() {
 
   return (
     <div className="overview-page">
-      <details className="panel vendas-disclosure">
-        <summary>Ver estimativa de vendas (não realizada)</summary>
-        <VendasEstimadasSetor setor={restaurante.id} />
-      </details>
+      <DetalhesVendasEstimadas setor={restaurante.id} />
       {dna.historico && (
         <p className="notice warning">Dados históricos de abril de 2025, usados para demonstração.</p>
       )}
@@ -107,8 +118,8 @@ export function Overview() {
         <div className="overview-metrics">
           <Stat
             label="Base de faturamento para precificação"
-            value={faturamentoPrecificacao ? dinheiro(faturamentoPrecificacao) : "Não informado"}
-            note={base?.modo === "automatica" ? "Média dos meses encerrados com dados" : base ? "Referência salva da operação" : "Aguardando dados de vendas"}
+            value={base ? dinheiro(base.valor) : "Não informado"}
+            note={descricaoBase}
             icon={<CircleDollarSign />}
           />
           <Stat
@@ -234,7 +245,7 @@ export function Overview() {
               page: "precos" as const,
             },
           ].map(({ title, text, done, page }) => (
-            <button type="button" key={page} onClick={() => ir(page)}>
+            <button type="button" key={title} onClick={() => ir(page)}>
               <span className={done ? "is-started" : ""} aria-label={done ? "Dados cadastrados" : "A configurar"}>
                 {done ? <Check size={16} aria-hidden="true" /> : <Circle size={14} aria-hidden="true" />}
               </span>
@@ -284,6 +295,54 @@ function mesmosCustos(a: CustoFixo[], b: CustoFixo[]) {
     JSON.stringify([categoria, descricao, valor, natureza]);
   const registrados = b.map(campos).sort();
   return a.map(campos).sort().every((item, i) => item === registrados[i]);
+}
+
+export function duplicarConfiguracaoDNA(db: Database, origem: DNA, destino: string) {
+  if (!destino || destino === origem.competencia) {
+    throw new Error("Escolha uma competência diferente da atual.");
+  }
+  const operacao = origem.restaurante_id;
+  if (db.dnas.some((d) => d.restaurante_id === operacao && d.competencia === destino)) {
+    throw new Error("Já existe um DNA nessa competência. Escolha um mês sem cadastro para preservar os dados.");
+  }
+
+  const custos = origem.fixos.filter((f) => f.id !== "rateio-aluguel");
+  const operacionais = custos.filter((f) => f.natureza === "operacional");
+  const origemTemFixos = origem.fixosConfigurados || operacionais.length > 0 ||
+    !!fixosOperacionaisVigentes(db, operacao, origem.competencia);
+  const vigentesDestino = fixosOperacionaisVigentes(db, operacao, destino);
+  const alteraVigencia = origemTemFixos && (!vigentesDestino || !mesmosCustos(operacionais, vigentesDestino.fixos));
+  const copia: DNA = {
+    ...structuredClone(origem),
+    id: crypto.randomUUID(),
+    competencia: destino,
+    historico: false,
+    faturamento: origem.tipoFaturamento === "meta" ? origem.faturamento : 0,
+    tipoFaturamento: "meta",
+    fixos: custos
+      .filter((f) => alteraVigencia || f.natureza !== "operacional")
+      .map((f) => ({ ...f, id: crypto.randomUUID() })),
+  };
+  delete copia.cmvReal;
+  delete copia.variaveisReais;
+  if (alteraVigencia) copia.fixosConfigurados = true;
+  else delete copia.fixosConfigurados;
+  db.dnas.push(copia);
+
+  const canaisOrigem = db.canais.filter((c) => c.restaurante_id === operacao && c.competencia === origem.competencia);
+  const canaisDestino = db.canais.filter((c) => c.restaurante_id === operacao && c.competencia === destino);
+  for (const canal of canaisOrigem) {
+    if (canaisDestino.some((c) => c.nome === canal.nome || escopoCanal(c) === escopoCanal(canal))) continue;
+    const copiado = {
+      ...structuredClone(canal),
+      id: crypto.randomUUID(),
+      competencia: destino,
+      taxas: canal.taxas.map((t) => ({ ...t, id: crypto.randomUUID() })),
+      recebimentos: canal.recebimentos?.map((regra) => ({ ...regra, id: crypto.randomUUID() })),
+    };
+    db.canais.push(copiado);
+    canaisDestino.push(copiado);
+  }
 }
 
 export function DNAEditor() {
@@ -361,55 +420,10 @@ export function DNAEditor() {
     if (ok) setDirty(false);
   }
   function duplicate() {
-    if (!destino || destino === mes) {
-      avisar("Escolha uma competência diferente da atual.");
-      return;
-    }
-    if (
-      db.dnas.some(
-        (d) => d.restaurante_id === restaurante.id && d.competencia === destino,
-      )
-    ) {
-      avisar(
-        "Já existe um DNA nessa competência. Escolha um mês sem cadastro para preservar os dados.",
-      );
-      return;
-    }
     if (
       atualizar((draft) => {
-        const custos = dna.fixos.filter((f) => f.id !== "rateio-aluguel");
-        const operacionais = custos.filter((f) => f.natureza === "operacional");
-        const vigentesDestino = fixosOperacionaisVigentes(draft, restaurante.id, destino)?.fixos ?? [];
-        const alteraVigencia = !mesmosCustos(operacionais, vigentesDestino);
-        const copia = {
-          ...structuredClone(dna),
-          id: crypto.randomUUID(),
-          competencia: destino,
-          historico: false,
-          fixos: custos
-            .filter((f) => alteraVigencia || f.natureza !== "operacional")
-            .map((f) => ({ ...f, id: crypto.randomUUID() })),
-        };
-        if (alteraVigencia) copia.fixosConfigurados = true;
-        else delete copia.fixosConfigurados;
-        draft.dnas.push(copia);
-        const canais = draft.canais.filter(
-          (c) => c.restaurante_id === restaurante.id && c.competencia === mes,
-        );
-        draft.canais = draft.canais.filter(
-          (c) =>
-            !(c.restaurante_id === restaurante.id && c.competencia === destino),
-        );
-        draft.canais.push(
-          ...canais.map((c) => ({
-            ...structuredClone(c),
-            id: crypto.randomUUID(),
-            competencia: destino,
-            taxas: c.taxas.map((t) => ({ ...t, id: crypto.randomUUID() })),
-            recebimentos: c.recebimentos?.map((regra) => ({ ...regra, id: crypto.randomUUID() })),
-          })),
-        );
-      }, "DNA e taxas de canais duplicados. Preços praticados não foram copiados.")
+        duplicarConfiguracaoDNA(draft, dna, destino);
+      }, "Configurações do DNA e dos canais duplicadas.")
     ) {
       setDuplicar(false);
       selecionar(restaurante.id, destino);
@@ -665,7 +679,9 @@ export function DNAEditor() {
       {duplicar && (
         <Modal title="Duplicar DNA mensal" close={() => setDuplicar(false)}>
           <p className="modal-copy">
-            Copia o DNA salvo e as taxas dos canais para um mês sem cadastro.
+            Copia configurações e metas para uma competência sem DNA. Cada mês tem seu próprio
+            faturamento realizado, CMV e despesas variáveis. Os canais já cadastrados no destino
+            mantêm suas configurações.
             Se os custos operacionais do destino forem diferentes, os valores
             copiados passam a valer a partir do mês de destino.
           </p>

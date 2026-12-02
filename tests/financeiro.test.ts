@@ -29,6 +29,32 @@ function base(): Database {
   };
 }
 
+function comAnotai() {
+  const db = base();
+  db.vendasAnotai = [{
+    competencia: mes, salaoDesde: "2026-11-01", pedidosExportados: 10,
+    canais: {
+      salao: { pedidos: 6, subtotal: 900_000, frete: 0, total: 900_000 },
+      delivery: { pedidos: 3, subtotal: 400_000, frete: 1000, total: 401_000 },
+      retirada: { pedidos: 1, subtotal: 100_000, frete: 0, total: 100_000 },
+    },
+  }];
+  db.vendasSetorCanal = [{
+    competencia: mes, linhas: [
+      { restaurante_id: "bora", canal: "salao", subtotal: 800_000, pedidos: 5 },
+      { restaurante_id: "bora", canal: "delivery", subtotal: 300_000, pedidos: 2 },
+      { restaurante_id: "bora", canal: "retirada", subtotal: 100_000, pedidos: 1 },
+      { restaurante_id: "nativos", canal: "salao", subtotal: 100_000, pedidos: 1 },
+      { restaurante_id: "nativos", canal: "delivery", subtotal: 100_000, pedidos: 1 },
+    ],
+  }];
+  db.vendasSetoresEstimadas = [{
+    competencia: mes, unidadesNoArquivo: 220, relatorioParcial: true, periodoAte: "2026-11-30",
+    setores: [{ restaurante_id: "bora", unidades: 220, valor: 840_600 }],
+  }];
+  return db;
+}
+
 describe("Financeiro", () => {
   it("consolida a receita depois dos abatimentos e conta o aluguel uma vez", () => {
     const db = base();
@@ -150,6 +176,85 @@ describe("Financeiro", () => {
       receita: 1_600_000, receitaParcial: true, resultado: null, margem: null,
     });
     expect(baseEquilibrio(db, mes, "a-vila").receitaReal).toBeNull();
+  });
+
+  it("usa o detalhamento do setor no DRE e ponto de equilíbrio quando a receita manual está incompleta", () => {
+    const db = comAnotai();
+    expect(demonstrativo(db, mes, "bora")).toMatchObject({
+      receita: 1_000_000, fonteReceita: "dre", receitaAnotai: null, receitaEstimada: null,
+    });
+    delete db.fechamentosFinanceiros![0].receitaBruta;
+    expect(demonstrativo(db, mes, "bora")).toMatchObject({
+      receita: 1_200_000, fonteReceita: "anotai", receitaEstimada: null, receitaParcial: false,
+      receitaAnotai: { valor: 1_200_000, coberturaSalao: "integral" },
+      descontos: 20_000, estornos: 30_000, contribuicao: 700_000,
+    });
+    expect(baseEquilibrio(db, mes, "bora")).toMatchObject({
+      receitaReal: 1_200_000, fonteAliquotas: "realizado", aliquotas: { cmv: 0.25 },
+    });
+  });
+
+  it.each(["ausente", "desatualizada", "sem venda de referência", "sem linha do setor"])(
+    "preserva a estimativa quando a matriz está %s",
+    (caso) => {
+      const db = comAnotai();
+      delete db.fechamentosFinanceiros![0].receitaBruta;
+      if (caso === "ausente") delete db.vendasSetorCanal;
+      if (caso === "desatualizada") db.vendasSetorCanal![0].desatualizada = true;
+      if (caso === "sem venda de referência") delete db.vendasAnotai;
+      if (caso === "sem linha do setor") {
+        const linhas = db.vendasSetorCanal![0].linhas.filter(
+          (linha) => linha.restaurante_id === "nativos",
+        );
+        db.vendasSetorCanal![0].linhas = linhas;
+        for (const canal of ["salao", "delivery", "retirada"] as const) {
+          const detalhe = linhas.find((linha) => linha.canal === canal);
+          const subtotal = detalhe?.subtotal ?? 0;
+          db.vendasAnotai![0].canais[canal] = { pedidos: detalhe?.pedidos ?? 0, subtotal, frete: 0, total: subtotal };
+        }
+      }
+      expect(demonstrativo(db, mes, "bora")).toMatchObject({
+        receita: null, receitaAnotai: null, resultado: null,
+        receitaEstimada: { valor: 840_600, unidades: 220 },
+      });
+      expect(baseEquilibrio(db, mes, "bora").receitaReal).toBeNull();
+    },
+  );
+
+  it("exibe a receita do Anotaí sem apurar resultado quando existe data de corte ou cobertura incompleta", () => {
+    const db = comAnotai();
+    delete db.fechamentosFinanceiros![0].receitaBruta;
+    db.vendasAnotai![0].periodoAte = "2026-11-30";
+    db.vendasSetorCanal![0].periodoAte = "2026-11-30";
+    expect(demonstrativo(db, mes, "bora")).toMatchObject({
+      receita: 1_200_000, receitaParcial: true, receitaEstimada: null, contribuicao: null, resultado: null,
+      receitaAnotai: { coberturaSalao: "integral", periodoAte: "2026-11-30" },
+    });
+    expect(baseEquilibrio(db, mes, "bora")).toMatchObject({
+      receitaReal: null, aliquotas: { cmv: null, variaveis: null },
+    });
+
+    delete db.vendasAnotai![0].periodoAte;
+    delete db.vendasSetorCanal![0].periodoAte;
+    db.vendasAnotai![0].salaoDesde = "2026-11-15";
+    expect(demonstrativo(db, mes, "bora")).toMatchObject({
+      receita: 1_200_000, receitaParcial: true, resultado: null,
+      receitaAnotai: { coberturaSalao: "parcial" },
+    });
+    expect(baseEquilibrio(db, mes, "bora").receitaReal).toBeNull();
+  });
+
+  it("preserva os outros canais como parciais quando não há cobertura do salão", () => {
+    const db = comAnotai();
+    delete db.fechamentosFinanceiros![0].receitaBruta;
+    delete db.vendasAnotai![0].salaoDesde;
+    db.vendasAnotai![0].canais.salao = { pedidos: 0, subtotal: 0, frete: 0, total: 0 };
+    db.vendasSetorCanal![0].linhas = db.vendasSetorCanal![0].linhas.filter(({ canal }) => canal !== "salao");
+    expect(demonstrativo(db, mes, "bora")).toMatchObject({
+      receita: 400_000, receitaParcial: true, resultado: null,
+      receitaAnotai: { coberturaSalao: "ausente" },
+    });
+    expect(baseEquilibrio(db, mes, "bora").receitaReal).toBeNull();
   });
 
   it("calcula a meta em centavos e não divide por zero dias nem margem não positiva", () => {

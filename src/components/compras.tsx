@@ -6,6 +6,8 @@ import {
   alterarVencimentoCompra,
   confirmarCompra,
   prepararLinha,
+  referenciaDaLinha,
+  registrarPagamentoCompra,
   resumoCompra,
   custoUnitario,
   converterConteudo,
@@ -16,6 +18,7 @@ import { numeroBR, formatarBR } from "@/lib/purchase-numbers";
 import { validarNota } from "@/lib/purchase-validation";
 import { prepararFoto } from "@/lib/prepare-photo";
 import { dinheiro } from "@/lib/dna";
+import { dataAtualCaixa } from "@/lib/fluxo-caixa";
 import { AlertTriangle, FileUp, QrCode, ReceiptText } from "lucide-react";
 import { Field, formString, Modal, Panel } from "./ui";
 export function Compras() {
@@ -26,7 +29,7 @@ export function Compras() {
     [cancelar, setCancelar] = useState(false),
     [nota, setNota] = useState<Compra | null>(null),
     [vencimentoNota, setVencimentoNota] = useState(""),
-    [compraParaAgendar, setCompraParaAgendar] = useState<Compra | null>(null),
+    [pagamento, setPagamento] = useState<{ compra: Compra; realizar: boolean } | null>(null),
     [preparando, setPreparando] = useState(false),
     [conferido, setConferido] = useState<string | null>(null),
     [busy, setBusy] = useState(false),
@@ -699,35 +702,52 @@ export function Compras() {
                 {c.originais?.registro === "resumo-documento" ? (
                   <p className="muted">Total conferido no documento. Os preços dos insumos podem ser consultados no histórico por competência.</p>
                 ) : <ul>
-                  {c.itens.map((i, n) => (
-                    <li key={n}>
-                      <span>
-                        {i.nome}
-                        {i.ignorar ? " (ignorado)" : ""}
-                      </span>
-                      <span>
-                        {formatarBR(i.quantidade)} {i.unidade}
-                      </span>
-                      <strong>{dinheiro(Math.round(i.total * 100))}</strong>
-                    </li>
-                  ))}
+                  {c.itens.map((i, n) => {
+                    const { quantidade } = referenciaDaLinha(i);
+                    const unidadeComercial = i.unidadeComercial?.trim();
+                    const mostrarComercial = unidadeComercial && (
+                      unidadeComercial.toLowerCase() !== i.unidade.toLowerCase() || i.quantidade !== quantidade
+                    );
+                    return (
+                      <li key={n}>
+                        <span>
+                          {i.nome}
+                          {i.ignorar ? " (ignorado)" : ""}
+                        </span>
+                        <span>
+                          {mostrarComercial && `${formatarBR(i.quantidade)} ${unidadeComercial} · `}
+                          {formatarBR(quantidade)} {i.unidade}
+                        </span>
+                        <strong>{dinheiro(Math.round(i.total * 100))}</strong>
+                      </li>
+                    );
+                  })}
                 </ul>}
                 <div className="form-actions">
                   {conta && (
                     <p className="muted">
-                      Vencimento: {conta.vencimento?.split("-").reverse().join("/")}
+                      {conta.vencimento && `Vencimento: ${conta.vencimento.split("-").reverse().join("/")}`}
                       {conta.situacao === "realizado" &&
-                        ` · Pago em ${conta.data.split("-").reverse().join("/")}`}
+                        `${conta.vencimento ? " · " : ""}Pago em ${conta.data.split("-").reverse().join("/")}`}
                     </p>
                   )}
                   {conta?.situacao !== "realizado" && (
-                    <button
-                      className="button"
-                      type="button"
-                      onClick={() => setCompraParaAgendar(c)}
-                    >
-                      {conta ? "Editar vencimento" : "Agendar pagamento"}
-                    </button>
+                    <>
+                      <button
+                        className="button"
+                        type="button"
+                        onClick={() => setPagamento({ compra: c, realizar: false })}
+                      >
+                        {conta ? "Editar vencimento" : "Agendar pagamento"}
+                      </button>
+                      <button
+                        className="button"
+                        type="button"
+                        onClick={() => setPagamento({ compra: c, realizar: true })}
+                      >
+                        Registrar pagamento efetuado
+                      </button>
+                    </>
                   )}
                 </div>
               </details>
@@ -735,29 +755,46 @@ export function Compras() {
           })}
         </div>
       </Panel>
-      {compraParaAgendar && (
-        <Modal title="Vencimento da compra" close={() => setCompraParaAgendar(null)}>
+      {pagamento && (
+        <Modal
+          title={pagamento.realizar ? "Registrar pagamento efetuado" : "Vencimento da compra"}
+          close={() => setPagamento(null)}
+        >
           <form onSubmit={(e) => {
             e.preventDefault();
-            const vencimento = formString(new FormData(e.currentTarget), "vencimento");
+            const data = formString(new FormData(e.currentTarget), "data");
+            const id = pagamento.compra.id;
             if (atualizar(
-              (draft) => alterarVencimentoCompra(draft, compraParaAgendar.id, vencimento),
-              vencimento ? "Conta a pagar atualizada no fluxo de caixa." : "Vencimento removido.",
-            )) setCompraParaAgendar(null);
+              (draft) => pagamento.realizar
+                ? registrarPagamentoCompra(draft, id, data)
+                : alterarVencimentoCompra(draft, id, data),
+              pagamento.realizar ? "Pagamento registrado no fluxo de caixa."
+                : data ? "Conta a pagar atualizada no fluxo de caixa." : "Vencimento removido.",
+            )) setPagamento(null);
           }}>
-            <p>{compraParaAgendar.fornecedor} · {dinheiro(Math.round(resumoCompra(compraParaAgendar).total * 100))}</p>
-            <Field label="Vencimento" hint="Deixe em branco para retirar o lançamento previsto.">
+            <p>
+              {pagamento.compra.fornecedor} · {dinheiro(
+                (pagamento.realizar ? contas.get(pagamento.compra.id)?.valorCentavos : undefined) ??
+                Math.round(resumoCompra(pagamento.compra).total * 100),
+              )}
+            </p>
+            <Field
+              label={pagamento.realizar ? "Data do pagamento" : "Vencimento"}
+              hint={pagamento.realizar ? "Informe a data em que o valor foi pago." : "Deixe em branco para retirar o lançamento previsto."}
+            >
               <input
-                name="vencimento"
+                name="data"
                 type="date"
-                defaultValue={contas.get(compraParaAgendar.id)?.vencimento}
+                required={pagamento.realizar}
+                max={pagamento.realizar ? dataAtualCaixa() : undefined}
+                defaultValue={pagamento.realizar ? undefined : contas.get(pagamento.compra.id)?.vencimento}
               />
             </Field>
             <div className="form-actions">
-              <button type="button" className="button" onClick={() => setCompraParaAgendar(null)}>
+              <button type="button" className="button" onClick={() => setPagamento(null)}>
                 Cancelar
               </button>
-              <button className="button primary">Salvar vencimento</button>
+              <button className="button primary">{pagamento.realizar ? "Registrar pagamento" : "Salvar vencimento"}</button>
             </div>
           </form>
         </Modal>

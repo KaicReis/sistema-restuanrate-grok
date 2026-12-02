@@ -1,5 +1,5 @@
 import type { Database } from "./types";
-import { coberturaSalaoAnotai, inicioSalaoAnotai, totalizarVendasAnotai } from "./vendas-anotai";
+import { coberturaSalaoAnotai, inicioSalaoAnotai, totalizarVendasAnotai, type FaturamentoConsolidado } from "./vendas-anotai";
 import type { CanalVenda } from "./vendas-setor-canal";
 
 export function resumoVendas(db: Pick<Database, "vendasAnotai" | "vendasSetorCanal">, mes: string, setor: string) {
@@ -7,13 +7,17 @@ export function resumoVendas(db: Pick<Database, "vendasAnotai" | "vendasSetorCan
   const venda = vendas.find((item) => item.competencia === mes);
   const matriz = db.vendasSetorCanal?.find((item) => item.competencia === mes);
   const registro = matriz?.desatualizada ? undefined : matriz;
-  const coberturaSalao = venda ? coberturaSalaoAnotai(venda, inicioSalaoAnotai(vendas)) : "ausente";
+  const coberturaSalao: FaturamentoConsolidado["coberturaSalao"] = venda
+    ? coberturaSalaoAnotai(venda, inicioSalaoAnotai(vendas)) : "ausente";
   const periodoAte = registro?.periodoAte ?? venda?.periodoAte;
   const parcial = Boolean(periodoAte || coberturaSalao !== "integral");
-  const totalDetalhado = registro?.linhas.reduce((total, linha) => {
+  const linhasDetalhadas = registro?.linhas.filter((linha) => {
     const setorCorreto = setor === "a-vila" || linha.restaurante_id === setor;
-    return total + (setorCorreto && (linha.canal !== "salao" || coberturaSalao !== "ausente") ? linha.subtotal : 0);
-  }, 0);
+    return setorCorreto && (linha.canal !== "salao" || coberturaSalao !== "ausente");
+  });
+  const totalDetalhado = linhasDetalhadas && (setor === "a-vila" || linhasDetalhadas.length > 0)
+    ? linhasDetalhadas.reduce((total, linha) => total + linha.subtotal, 0)
+    : undefined;
   const total = totalDetalhado ?? (setor === "a-vila" && venda ? totalizarVendasAnotai(venda).subtotal : null);
   return { venda, registro, matrizDesatualizada: matriz?.desatualizada === true, coberturaSalao, periodoAte, parcial, total, totalDetalhado };
 }

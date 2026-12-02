@@ -1,9 +1,11 @@
 import { describe, it, expect } from "vitest";
 import {
+  alterarVencimentoCompra,
   compraDeReferencia,
   confirmarCompra,
   prepararLinha,
   referenciaDaLinha,
+  registrarPagamentoCompra,
   sugerirInsumo,
   type Compra,
 } from "../src/lib/purchases";
@@ -12,6 +14,7 @@ import { migrar } from "../src/lib/storage/migrate";
 import { validarBackup } from "../src/lib/storage";
 import { insumosMes } from "../src/lib/v2";
 import { mesclarDados } from "../src/lib/import-data";
+import { resumirFluxoCaixa } from "../src/lib/fluxo-caixa";
 const note = (id: string, op: string): Compra => ({
   id,
   restaurante_id: op,
@@ -74,6 +77,40 @@ describe("compras e importação", () => {
       .toThrow("Compra já confirmada");
     expect(db.compras).toHaveLength(1);
     expect(db.movimentosCaixa).toHaveLength(1);
+  });
+  it("registra pagamento efetuado sem exigir vencimento e não duplica a baixa", () => {
+    const db = criarBase();
+    const compra = { ...note("avista", "bar"), desconto: 1.23, totalNota: 18.77 };
+    confirmarCompra(db, compra);
+    const hoje = "2026-12-01";
+    expect(() => registrarPagamentoCompra(db, compra.id, "2026-11-31", hoje)).toThrow(/data de pagamento/);
+    expect(() => registrarPagamentoCompra(db, compra.id, "2026-12-02", hoje)).toThrow(/data de pagamento/);
+    expect(db.movimentosCaixa ?? []).toHaveLength(0);
+    registrarPagamentoCompra(db, compra.id, "2026-11-14", hoje);
+    registrarPagamentoCompra(db, compra.id, "2026-11-14", hoje);
+    expect(() => registrarPagamentoCompra(db, compra.id, "2026-11-15", hoje)).toThrow(/já tem um pagamento/);
+    expect(() => alterarVencimentoCompra(db, compra.id, "2026-12-15")).toThrow(/já foi paga/);
+    const movimentos = validarBackup(JSON.parse(JSON.stringify(db))).movimentosCaixa ?? [];
+    expect(movimentos).toHaveLength(1);
+    expect(movimentos[0]).toMatchObject({
+      compra_id: compra.id, situacao: "realizado", data: "2026-11-14", valorCentavos: 1877,
+    });
+    expect(movimentos[0].vencimento).toBeUndefined();
+    expect(resumirFluxoCaixa([], movimentos, ["bar"], "2026-11", hoje)).toMatchObject({
+      saldoRealizado: null, realizados: { saida: 1877 }, previstos: { saida: 0 },
+    });
+  });
+  it("baixa a conta da compra já agendada com a mesma identidade e vencimento", () => {
+    const db = criarBase();
+    const compra = note("agendada", "bar");
+    confirmarCompra(db, compra, false, "2026-12-03");
+    const id = db.movimentosCaixa![0].id;
+    registrarPagamentoCompra(db, compra.id, "2026-11-30", "2026-12-01");
+    expect(db.movimentosCaixa).toEqual([expect.objectContaining({
+      id, compra_id: compra.id, vencimento: "2026-12-03", data: "2026-11-30",
+      situacao: "realizado", valorCentavos: 2000,
+    })]);
+    expect(() => validarBackup(db)).not.toThrow();
   });
   it("identifica o resumo da mesma NF-e e distingue documento comercial de numeração idêntica", () => {
     const db = criarBase();

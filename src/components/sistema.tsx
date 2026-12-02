@@ -189,7 +189,7 @@ export default function Sistema() {
   function selecionar(next: string, month = mes) {
     if (!atual.current || !month) return;
     if (
-      document.querySelector('form[data-dirty="true"]') &&
+      document.querySelector('[data-dirty="true"]') &&
       !confirm("Há alterações sem salvar. Sair assim mesmo?")
     )
       return;
@@ -299,7 +299,7 @@ export default function Sistema() {
     dna = dnaComRateio(db, restaurante.id, mes);
   const ir = (p: Page, filter = "todos") => {
     if (
-      document.querySelector('form[data-dirty="true"]') &&
+      document.querySelector('[data-dirty="true"]') &&
       !confirm("Há alterações sem salvar. Sair assim mesmo?")
     )
       return;

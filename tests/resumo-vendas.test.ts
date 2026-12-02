@@ -59,7 +59,20 @@ it("mantém setor, mês, corte e cobertura alinhados entre cartão e detalhament
   expect(deliveryBar.map((linha) => linha.subtotal)).toEqual([900]);
 });
 
-it("distingue zero apurado em uma matriz conciliada de mês sem detalhamento", () => {
-  expect(resumoVendas(base, "2026-02", "bora").total).toBe(0);
+it("distingue uma linha de valor zero de uma operação sem detalhe na matriz", () => {
+  expect(resumoVendas(base, "2026-02", "bora").total).toBeNull();
   expect(resumoVendas(base, "2026-01", "bora").total).toBeNull();
+  const comZero = structuredClone(base);
+  comZero.vendasSetorCanal![0].linhas.push({ restaurante_id: "bora", canal: "delivery", subtotal: 0, pedidos: 1 });
+  expect(resumoVendas(comZero, "2026-02", "bora").total).toBe(0);
+  expect(resumoVendas(comZero, "2026-02", "a-vila").total).toBe(2900);
+});
+
+it("considera ausente o detalhe do setor que só tem linhas de salão sem cobertura", () => {
+  const comSalaoSemCobertura = structuredClone(base);
+  comSalaoSemCobertura.vendasSetorCanal![0].competencia = "2026-01";
+  comSalaoSemCobertura.vendasSetorCanal![0].linhas = [{ restaurante_id: "bora", canal: "salao", subtotal: 0 }];
+  expect(resumoVendas(comSalaoSemCobertura, "2026-01", "bora")).toMatchObject({
+    total: null, coberturaSalao: "ausente",
+  });
 });

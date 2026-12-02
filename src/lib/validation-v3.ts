@@ -58,8 +58,7 @@ const movimentoCaixa = z
         ? m.vencimento === undefined
         : m.tipo === "saida" &&
           m.categoria === "Fornecedores" &&
-          m.vencimento !== undefined &&
-          (m.situacao === "realizado" || m.data === m.vencimento),
+          (m.situacao === "realizado" || (m.vencimento !== undefined && m.data === m.vencimento)),
     "Vínculo ou vencimento da conta a pagar inválido.",
   );
 const centavosDre = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
