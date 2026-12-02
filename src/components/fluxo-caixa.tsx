@@ -23,6 +23,7 @@ import {
 import type { Restaurante } from "@/lib/types";
 import { operacoes } from "@/lib/v2";
 import { useSistema } from "./context";
+import { ImportarExtratoOfx } from "./importar-extrato-ofx";
 import { Numeric } from "./numeric";
 import {
   AddButton,
@@ -62,6 +63,7 @@ export function FluxoCaixa() {
   const { db, restaurante, mes, atualizar } = useSistema();
   const [abertura, setAbertura] = useState<Restaurante | null>(null);
   const [editar, setEditar] = useState<MovimentoCaixa | "novo" | null>(null);
+  const [importarExtrato, setImportarExtrato] = useState(false);
   const [filtro, setFiltro] = useState("todos");
   const [erro, setErro] = useState("");
   const consolidado = restaurante.grupo || restaurante.id === "a-vila";
@@ -213,9 +215,14 @@ export function FluxoCaixa() {
         subtitle="Lance repasses, recebimentos de cartão, pagamentos a fornecedores, folha e outras contas."
         action={
           lista.length > 0 ? (
-            <AddButton onClick={() => setEditar("novo")}>
-              Novo lançamento
-            </AddButton>
+            <div className="form-actions">
+              <button type="button" className="button" onClick={() => setImportarExtrato(true)}>
+                Importar extrato OFX
+              </button>
+              <AddButton onClick={() => setEditar("novo")}>
+                Novo lançamento
+              </AddButton>
+            </div>
           ) : undefined
         }
       >
@@ -447,6 +454,7 @@ export function FluxoCaixa() {
           fechar={() => setEditar(null)}
         />
       )}
+      {importarExtrato && <ImportarExtratoOfx operacoes={lista} fechar={() => setImportarExtrato(false)} />}
     </div>
   );
 }
