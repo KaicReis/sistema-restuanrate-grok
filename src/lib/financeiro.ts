@@ -85,15 +85,41 @@ function apurar({ linhas, aluguel, aluguelProvisorio, faturamentoAnotai }: Retur
 }
 
 export function demonstrativo(db: Database, mes: string, id: string) {
-  const dre = apurar(baseMensal(db, mes, id));
-  const relatorio = dre.receita === null && id !== "a-vila"
+  const base = baseMensal(db, mes, id);
+  const dre = apurar(base);
+  const relatorio = dre.receita === null && dre.receitaBruta === null && id !== "a-vila"
     ? db.vendasSetoresEstimadas?.find(({ competencia }) => competencia === mes)
     : undefined;
   const setor = relatorio?.setores.find(({ restaurante_id, unidades }) => restaurante_id === id && unidades > 0);
+  const abatimentos = somarCompleto([dre.descontos, dre.estornos]);
   const receitaEstimada = setor && relatorio
-    ? { valor: setor.valor, unidades: setor.unidades, periodoAte: relatorio.periodoAte }
+    ? {
+        valor: setor.valor, unidades: setor.unidades, periodoAte: relatorio.periodoAte,
+        aposAbatimentos: abatimentos !== null && abatimentos <= setor.valor ? setor.valor - abatimentos : null,
+      }
     : null;
-  return { ...dre, receitaEstimada };
+  const dna = id === "a-vila" ? undefined : base.linhas[0]?.dna;
+  const aliquotaReferencia = dna && !dna.historico && dna.imposto > 0 ? dna.imposto : null;
+  const baseTributavel = dre.receita ?? receitaEstimada?.aposAbatimentos ?? null;
+  const impostosEstimados = dre.impostos === null && baseTributavel !== null && baseTributavel >= 0 && aliquotaReferencia !== null
+    ? new Decimal(baseTributavel).times(aliquotaReferencia).div(100).round().toNumber()
+    : null;
+  return { ...dre, receitaEstimada, aliquotaReferencia, impostosEstimados };
+}
+
+export function ultimaReceitaDisponivelDre(db: Database, mes: string, id: string) {
+  const competencias = new Set([
+    ...(db.vendasSetoresEstimadas ?? []).filter((v) => v.setores.some((s) => s.restaurante_id === id)).map((v) => v.competencia),
+    ...(db.vendasSetorCanal ?? []).filter((v) => !v.desatualizada && v.linhas.some((l) => l.restaurante_id === id)).map((v) => v.competencia),
+    ...(db.fechamentosFinanceiros ?? []).filter((f) => f.restaurante_id === id && f.receitaBruta !== undefined).map((f) => f.competencia),
+  ]);
+  for (const competencia of [...competencias].filter((c) => c < mes).sort().reverse()) {
+    const dre = demonstrativo(db, competencia, id);
+    if (dre.receita !== null) return { competencia, valor: dre.receita, fonte: dre.receitaParcial ? "parcial" : "registrada" };
+    if (dre.receitaEstimada) return { competencia, valor: dre.receitaEstimada.valor, fonte: "estimada" };
+    if (dre.receitaBruta !== null) return { competencia, valor: dre.receitaBruta, fonte: "bruta" };
+  }
+  return null;
 }
 
 export function baseEquilibrio(db: Database, mes: string, id: string) {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { baseEquilibrio, calcularEquilibrio, demonstrativo } from "../src/lib/financeiro";
+import { baseEquilibrio, calcularEquilibrio, demonstrativo, ultimaReceitaDisponivelDre } from "../src/lib/financeiro";
 import { novoDNA } from "../src/lib/storage/seed";
 import { consolidar } from "../src/lib/v2";
 import type { Database } from "../src/lib/types";
@@ -151,6 +151,50 @@ describe("Financeiro", () => {
     db.fechamentosFinanceiros![0].fixos = 0;
     expect(demonstrativo(db, mes, "bora")).toMatchObject({
       receita: 900_000, receitaEstimada: null, fixos: 0, fonteFixos: "realizado", resultado: 480_000,
+    });
+  });
+
+  it("usa os abatimentos confirmados e a alíquota do DNA na estimativa, preservando o resultado realizado", () => {
+    const db = base();
+    db.fechamentosFinanceiros![0] = { restaurante_id: "bora", competencia: mes, descontos: 0, estornos: 0 };
+    db.vendasSetoresEstimadas = [{
+      competencia: mes, unidadesNoArquivo: 220, relatorioParcial: true, periodoAte: "2026-11-30",
+      setores: [{ restaurante_id: "bora", unidades: 220, valor: 840_600 }],
+    }];
+    expect(demonstrativo(db, mes, "bora")).toMatchObject({
+      receita: null, receitaEstimada: { valor: 840_600, aposAbatimentos: 840_600 },
+      aliquotaReferencia: 10, impostosEstimados: 84_060, impostos: null, resultado: null,
+    });
+
+    db.fechamentosFinanceiros![0].descontos = 20_000;
+    expect(demonstrativo(db, mes, "bora")).toMatchObject({
+      receitaEstimada: { valor: 840_600, aposAbatimentos: 820_600 }, impostosEstimados: 82_060,
+    });
+
+    delete db.fechamentosFinanceiros![0].estornos;
+    expect(demonstrativo(db, mes, "bora")).toMatchObject({
+      receitaEstimada: { valor: 840_600, aposAbatimentos: null }, impostosEstimados: null,
+    });
+
+    Object.assign(db.fechamentosFinanceiros![0], { receitaBruta: 900_000, estornos: 0, impostos: 0 });
+    expect(demonstrativo(db, mes, "bora")).toMatchObject({
+      receitaEstimada: null, receita: 880_000, impostos: 0, impostosEstimados: null,
+    });
+  });
+
+  it("encontra a receita anterior da operação para consulta sem lançar valores no mês selecionado", () => {
+    const db = base();
+    db.fechamentosFinanceiros![0] = { restaurante_id: "bora", competencia: mes, descontos: 0, estornos: 0 };
+    db.vendasSetoresEstimadas = [{
+      competencia: mes, unidadesNoArquivo: 220, setores: [{ restaurante_id: "bora", unidades: 220, valor: 840_600 }],
+    }];
+    db.dnas.push(novoDNA("bora", "2026-12"));
+    expect(ultimaReceitaDisponivelDre(db, "2026-12", "bora")).toEqual({
+      competencia: mes, valor: 840_600, fonte: "estimada",
+    });
+    expect(ultimaReceitaDisponivelDre(db, mes, "bora")).toBeNull();
+    expect(demonstrativo(db, "2026-12", "bora")).toMatchObject({
+      receita: null, receitaEstimada: null, descontos: null, estornos: null, impostosEstimados: null,
     });
   });
 
