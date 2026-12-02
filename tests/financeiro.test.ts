@@ -87,6 +87,47 @@ describe("Financeiro", () => {
     });
   });
 
+  it("mostra a estimativa do setor e reaproveita os fixos recorrentes sem fechar o resultado", () => {
+    const db = base();
+    delete db.dnas[0].cmvReal;
+    delete db.dnas[0].variaveisReais;
+    db.dnas.push({
+      ...novoDNA("bora", "2026-10"),
+      fixosConfigurados: true,
+      fixos: [
+        { id: "equipe", categoria: "Pessoal", descricao: "Equipe", natureza: "operacional", valor: 434_655 },
+        { id: "rateio-aluguel", categoria: "Aluguel", descricao: "Aluguel", natureza: "operacional", valor: 175_000 },
+      ],
+    });
+    db.fechamentosFinanceiros![0] = { restaurante_id: "bora", competencia: mes, descontos: 0, estornos: 0 };
+    db.vendasSetoresEstimadas = [{
+      competencia: mes, unidadesNoArquivo: 500, relatorioParcial: true, periodoAte: "2026-11-30",
+      setores: [{ restaurante_id: "bora", unidades: 220, valor: 840_600 }],
+    }];
+    db.alugueis = [{ competencia: mes, valor: 350_000, regra: "fixo", percentuais: { nativos: 50, bora: 50 } }];
+
+    expect(demonstrativo(db, mes, "bora")).toMatchObject({
+      receita: null,
+      receitaEstimada: { valor: 840_600, unidades: 220, periodoAte: "2026-11-30" },
+      descontos: 0, estornos: 0, fixos: 434_655, fonteFixos: "dna", aluguel: 175_000,
+      cmv: null, resultado: null,
+    });
+    expect(baseEquilibrio(db, mes, "bora")).toMatchObject({ receitaReal: null, fixos: 609_655, fonteFixos: "dna" });
+    expect(demonstrativo(db, "2026-12", "bora").receitaEstimada).toBeNull();
+    expect(demonstrativo(db, mes, "a-vila").receitaEstimada).toBeNull();
+
+    Object.assign(db.fechamentosFinanceiros![0], { receitaBruta: 900_000, impostos: 25_000 });
+    Object.assign(db.dnas[0], { cmvReal: 200_000, variaveisReais: 20_000 });
+    expect(demonstrativo(db, mes, "bora")).toMatchObject({
+      receita: 900_000, receitaEstimada: null, fixos: 434_655, fonteFixos: "dna", resultado: 45_345,
+    });
+
+    db.fechamentosFinanceiros![0].fixos = 0;
+    expect(demonstrativo(db, mes, "bora")).toMatchObject({
+      receita: 900_000, receitaEstimada: null, fixos: 0, fonteFixos: "realizado", resultado: 480_000,
+    });
+  });
+
   it("usa a receita consolidada sem repetir abatimentos quando o DRE setorial está incompleto", () => {
     const db = base();
     db.faturamentosConsolidados = [{

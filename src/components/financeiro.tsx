@@ -84,8 +84,10 @@ export function Dre() {
   const [erro, setErro] = useState("");
   const consolidado = restaurante.id === "a-vila";
   const resultado = demonstrativo(db, mes, restaurante.id);
-  const receitaAnotai = resultado.receitaAnotai;
-  const tituloReceita = receitaAnotai ? "Receita registrada no Anotaí" : "Receita após abatimentos";
+  const { receitaAnotai, receitaEstimada } = resultado;
+  const tituloReceita = receitaAnotai ? "Receita registrada no Anotaí" :
+    receitaEstimada ? "Receita estimada" : "Receita após abatimentos";
+  const valorReceita = resultado.receita ?? receitaEstimada?.valor ?? null;
   const fechamento = db.fechamentosFinanceiros?.find(
     (registro) =>
       registro.competencia === mes &&
@@ -161,7 +163,7 @@ export function Dre() {
           <div>
             <span>{tituloReceita}</span>
             <strong>
-              <Valor value={resultado.receita} />
+              <Valor value={valorReceita} />
             </strong>
           </div>
           <div>
@@ -187,7 +189,7 @@ export function Dre() {
               ? "O resultado e a margem aguardam uma receita com cobertura completa da competência."
               : consolidado
                 ? "Complete os custos e os demais valores pendentes de cada operação para apurar o resultado da Vila."
-                : "Complete o fechamento e informe o CMV e as despesas variáveis realizados no DNA mensal. Use zero quando o valor realizado for zero."}
+                : "As linhas pendentes mostram o que falta para apurar o resultado do mês."}
           </p>
         </div>
       )}
@@ -217,13 +219,22 @@ export function Dre() {
               <dt>
                 {linha.chave === "receita" ? tituloReceita : linha.rotulo}
                 {linha.chave === "receita" && receitaAnotai && <small>Finalizados e expirados pagos · Sem frete</small>}
+                {linha.chave === "receita" && receitaEstimada && (
+                  <small>
+                    {receitaEstimada.unidades.toLocaleString("pt-BR")} unidades × preços do cardápio
+                    {receitaEstimada.periodoAte && ` · Itens até ${receitaEstimada.periodoAte.slice(8, 10)}/${receitaEstimada.periodoAte.slice(5, 7)}`}
+                  </small>
+                )}
+                {linha.chave === "fixos" && resultado.fonteFixos === "dna" && (
+                  <small>Inclui despesas recorrentes do DNA mensal</small>
+                )}
                 {"origem" in linha && (
                   <small>{linha.chave === "aluguel" && resultado.aluguelProvisorio ? "Rateio provisório da Vila" : linha.origem}</small>
                 )}
               </dt>
               <dd>
                 <Valor
-                  value={resultado[linha.chave]}
+                  value={linha.chave === "receita" ? valorReceita : resultado[linha.chave]}
                   subtrair={"subtrair" in linha}
                 />
               </dd>
@@ -278,7 +289,8 @@ export function Dre() {
           <form onSubmit={salvar}>
             <p className="financeiro-field-note">
               Informe os totais realizados. Deixe em branco o que ainda não foi
-              apurado. O aluguel compartilhado vem do rateio da Vila.
+              apurado. O app usa as despesas fixas recorrentes do DNA quando o
+              campo de fixos fica em branco. O aluguel vem do rateio da Vila.
             </p>
             {dna.tipoFaturamento === "realizado" && dna.faturamento > 0 && (
               <p className="notice">
