@@ -31,13 +31,14 @@ function baseMensal(db: Database, mes: string, id: string) {
     aluguelProvisorio: !grupo && rateios[id] > 0 && (criterio === "fixo-provisorio" || criterio === "igual-provisorio"),
     faturamentoConsolidado: grupo ? faturamentoConsolidadoNoMes(db, mes) : null,
     linhas: operacoesSelecionadas.map((operacao) => ({
-      id: operacao.id,
       dna: db.dnas.find(
         (d) => d.restaurante_id === operacao.id && d.competencia === mes,
       ),
       fechamento: db.fechamentosFinanceiros?.find(
         (f) => f.restaurante_id === operacao.id && f.competencia === mes,
       ),
+      fixosRecorrentes: fixosOperacionaisVigentes(db, operacao.id, mes)?.fixos
+        .reduce((total, fixo) => total + fixo.valor, 0),
     })),
   };
 }
@@ -47,7 +48,11 @@ function apurar({ linhas, aluguel, aluguelProvisorio, faturamentoConsolidado }: 
   const descontos = somarCompleto(linhas.map(({ fechamento }) => fechamento?.descontos));
   const estornos = somarCompleto(linhas.map(({ fechamento }) => fechamento?.estornos));
   const impostos = somarCompleto(linhas.map(({ fechamento }) => fechamento?.impostos));
-  const fixos = somarCompleto(linhas.map(({ fechamento }) => fechamento?.fixos));
+  const fixosRealizados = somarCompleto(linhas.map(({ fechamento }) => fechamento?.fixos));
+  const fixos = fixosRealizados ?? somarCompleto(
+    linhas.map(({ fechamento, fixosRecorrentes }) => fechamento?.fixos ?? fixosRecorrentes),
+  );
+  const fonteFixos = fixosRealizados !== null ? "realizado" as const : fixos !== null ? "dna" as const : null;
   const cmv = somarCompleto(linhas.map(({ dna }) => dna?.cmvReal));
   const variaveis = somarCompleto(linhas.map(({ dna }) => dna?.variaveisReais));
   const receitaFechada = somarCompleto(linhas.map(({ fechamento }) => receitaAposAbatimentos(fechamento)));
@@ -64,27 +69,26 @@ function apurar({ linhas, aluguel, aluguelProvisorio, faturamentoConsolidado }: 
     : contribuicao - fixos - aluguel;
   return {
     receitaBruta, descontos, estornos, receita, fonteReceita, receitaAnotai, receitaParcial, impostos, cmv, variaveis,
-    contribuicao, fixos, aluguel, aluguelProvisorio, resultado,
+    contribuicao, fixos, fonteFixos, aluguel, aluguelProvisorio, resultado,
     margem: receita !== null && receita > 0 && resultado !== null ? resultado / receita : null,
   };
 }
 
 export function demonstrativo(db: Database, mes: string, id: string) {
-  return apurar(baseMensal(db, mes, id));
+  const dre = apurar(baseMensal(db, mes, id));
+  const relatorio = dre.receita === null && id !== "a-vila"
+    ? db.vendasSetoresEstimadas?.find(({ competencia }) => competencia === mes)
+    : undefined;
+  const setor = relatorio?.setores.find(({ restaurante_id, unidades }) => restaurante_id === id && unidades > 0);
+  const receitaEstimada = setor && relatorio
+    ? { valor: setor.valor, unidades: setor.unidades, periodoAte: relatorio.periodoAte }
+    : null;
+  return { ...dre, receitaEstimada };
 }
 
 export function baseEquilibrio(db: Database, mes: string, id: string) {
   const base = baseMensal(db, mes, id);
   const dre = apurar(base);
-  const fixosRealizados = somarCompleto([dre.fixos, dre.aluguel]);
-  const fixosReferencia = somarCompleto([
-    somarCompleto(
-      base.linhas.map(({ fechamento, id }) =>
-        fechamento?.fixos ?? fixosOperacionaisVigentes(db, id, mes)?.fixos
-          .reduce((total, fixo) => total + fixo.valor, 0)),
-    ),
-    dre.aluguel,
-  ]);
   const receitaReal = dre.receitaParcial ? null : dre.receita;
   const receitaPositiva = receitaReal !== null && receitaReal > 0 ? receitaReal : null;
   const taxaReal = (valor: number | null) =>
@@ -105,8 +109,8 @@ export function baseEquilibrio(db: Database, mes: string, id: string) {
       : null;
   return {
     receitaReal,
-    fixos: fixosRealizados ?? fixosReferencia,
-    fonteFixos: fixosRealizados !== null ? "realizado" as const : fixosReferencia !== null ? "dna" as const : null,
+    fixos: somarCompleto([dre.fixos, dre.aluguel]),
+    fonteFixos: dre.fonteFixos,
     aliquotas: {
       cmv: taxaReal(dre.cmv),
       variaveis: taxaReal(dre.variaveis),
