@@ -42,6 +42,7 @@ export function Compras() {
     .filter((movimento) => movimento.compra_id)
     .map((movimento) => [movimento.compra_id, movimento]));
   const validacao = nota ? validarNota(nota) : null;
+  const linhasParaRevisar = new Set(validacao?.linhas.map((linha) => linha.index)).size;
   const assinatura = JSON.stringify(nota);
   const podeConfirmar = validacao?.valido || conferido === assinatura;
   async function extract(file?: File, qrValue?: string) {
@@ -251,11 +252,11 @@ export function Compras() {
             }}
           >
             <div className="review-summary" role="status">
-              {new Set(validacao?.linhas.map((l) => l.index)).size} linhas
-              precisam de revisão{" "}
+              {linhasParaRevisar === 1 ? "1 linha precisa de revisão" : `${linhasParaRevisar} linhas precisam de revisão`}{" "}
               <button
                 type="button"
                 className="button"
+                disabled={linhasParaRevisar === 0}
                 onClick={() => {
                   const cards = Array.from(
                     document.querySelectorAll<HTMLElement>(

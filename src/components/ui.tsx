@@ -1,6 +1,7 @@
 import { Numeric } from "./numeric";
 import { numeroBR } from "@/lib/dna";
-import type { ReactNode } from "react";
+import { useLayoutEffect, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { X, Plus } from "lucide-react";
 export function Field({
   label,
@@ -134,6 +135,33 @@ export function Modal({
     </dialog>
   );
 }
+
+export function AvisoSistema({ mensagem, fechar }: { mensagem: string; fechar: () => void }) {
+  const [destino, setDestino] = useState<HTMLDialogElement | null>(null);
+  useLayoutEffect(() => {
+    const localizarJanela = () => {
+      const aberta = document.activeElement?.closest<HTMLDialogElement>("dialog[open]")
+        ?? Array.from(document.querySelectorAll<HTMLDialogElement>("dialog[open]")).at(-1);
+      setDestino(aberta ?? null);
+    };
+    localizarJanela();
+    // Um aviso fora de um diálogo modal nativo fica atrás do seu fundo.
+    const observar = new MutationObserver(localizarJanela);
+    observar.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["open"] });
+    return () => observar.disconnect();
+  }, []);
+
+  const aviso = (
+    <div className="toast" role="status">
+      <span>{mensagem}</span>
+      <button type="button" className="icon-button" aria-label="Dispensar aviso" onClick={fechar}>
+        <X size={16} />
+      </button>
+    </div>
+  );
+  return destino ? createPortal(aviso, destino) : aviso;
+}
+
 export const formString = (f: FormData, name: string) =>
   String(f.get(name) ?? "").trim();
 export const formNumber = (f: FormData, name: string) =>
@@ -146,14 +174,17 @@ export function confirmarExclusao(nome: string, mensagem = "Confirme a exclusão
     dialog.className = "modal";
     const title = document.createElement("h2");
     title.textContent = `Excluir “${nome}”?`;
+    dialog.setAttribute("aria-label", title.textContent);
     const copy = document.createElement("p");
     copy.textContent = mensagem;
     const actions = document.createElement("div");
     actions.className = "form-actions";
     const cancel = document.createElement("button");
+    cancel.type = "button";
     cancel.className = "button";
     cancel.textContent = "Cancelar";
     const accept = document.createElement("button");
+    accept.type = "button";
     accept.className = "button primary";
     accept.textContent = "Excluir";
     const finish = (value: boolean) => {

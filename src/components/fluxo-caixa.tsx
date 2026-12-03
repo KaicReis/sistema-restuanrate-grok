@@ -76,13 +76,12 @@ export function FluxoCaixa() {
     mes,
     hoje,
   );
-  const movimentos = caixa.lancamentos.filter(
-    (movimento) =>
-      filtro === "todos" ||
-      filtro === movimento.situacao ||
-      ((filtro === "a-pagar" || (filtro === "vencidas" && movimento.data < hoje)) &&
-        movimento.tipo === "saida" && movimento.situacao === "previsto"),
-  );
+  const correspondeAoFiltro = (movimento: MovimentoCaixa) =>
+    filtro === "todos" ||
+    filtro === movimento.situacao ||
+    ((filtro === "a-pagar" || (filtro === "vencidas" && movimento.data < hoje)) &&
+      movimento.tipo === "saida" && movimento.situacao === "previsto");
+  const movimentos = caixa.lancamentos.filter(correspondeAoFiltro);
   const nomes = new Map(lista.map((operacao) => [operacao.id, operacao.nome]));
   const faltaSaldo = lista.filter((r) => !caixa.abertura.has(r.id));
   const diasSeguintes = caixa.dias
@@ -93,7 +92,7 @@ export function FluxoCaixa() {
       mes === hoje.slice(0, 7) &&
       m.situacao === "previsto" &&
       m.data < mes + "-01" &&
-      (filtro !== "vencidas" || m.tipo === "saida") &&
+      correspondeAoFiltro(m) &&
       nomes.has(m.restaurante_id),
   );
 

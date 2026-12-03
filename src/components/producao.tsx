@@ -21,6 +21,7 @@ import {
   type AlertaInsumo,
 } from "@/lib/alertas-insumos";
 import type {
+  Database,
   Insumo,
   ItemFicha,
   Produto,
@@ -65,6 +66,14 @@ const moedaInsumo = new Intl.NumberFormat("pt-BR", {
   currency: "BRL",
   maximumFractionDigits: 4,
 });
+
+function vinculosInsumo(db: Database, id: string) {
+  return [
+    ...db.produtos.filter((p) => p.itens.some((i) => i.insumo_id === id)).map((p) => `ficha “${p.nome}”`),
+    ...(db.receitas ?? []).filter((r) => r.itens.some((i) => i.insumo_id === id)).map((r) => `receita “${r.nome}”`),
+    ...(db.combos ?? []).filter((c) => c.embalagens?.some((i) => i.insumo_id === id)).map((c) => `combo “${c.nome}”`),
+  ];
+}
 
 function precoPorMedida(insumo: PrecoInsumo) {
   const preco = normalizarPrecoInsumo(insumo);
@@ -120,12 +129,13 @@ function AlertasInsumos({ alertas }: { alertas: AlertaInsumo[] }) {
 }
 
 export function Insumos() {
-  const { db, restaurante, mes, atualizar, avisar, filtro } = useSistema();
+  const { db, restaurante, mes, atualizar, filtro } = useSistema();
   const [edit, setEdit] = useState<Insumo | "new" | null>(null),
     [busca, setBusca] = useState(""),
     [status, setStatus] = useState(filtro),
     [cadastrarEmbalagens, setCadastrarEmbalagens] = useState(false),
     [altaManual, setAltaManual] = useState<AltaManualInsumo | null>(null),
+    [erroVinculo, setErroVinculo] = useState(""),
     [error, setError] = useState("");
   const rows = insumosMes(db, mes).filter(
       (i) => i.restaurante_id === restaurante.id,
@@ -134,9 +144,46 @@ export function Insumos() {
   const referencia = record ? compraDeReferencia(db, record, mes) : undefined;
   const dadosVisiveis = record && referencia ? dadosVisiveisDaCompra(record, referencia.linha) : record;
   const embalagensPendentes = restaurante.id === "bora" ? embalagensBoraPendentes(db.insumos) : [];
-  const emCombo = db.combos?.some((combo) => combo.embalagens?.some((item) => item.insumo_id === record?.id));
   const setor = restaurante.id;
   const alertas = useMemo(() => alertasDeInsumos(db, setor, mes, altaManual), [db, setor, mes, altaManual]);
+  function abrirInsumo(insumo: Insumo | "new") {
+    setError("");
+    setErroVinculo("");
+    setEdit(insumo);
+  }
+  async function alterarInsumo(insumo: Insumo, acao: "arquivar" | "reativar" | "excluir") {
+    const erroDeVinculo = (dados: Database) => {
+      const vinculos = vinculosInsumo(dados, insumo.id);
+      return vinculos.length
+        ? `Para ${acao} “${insumo.nome}”, retire ou substitua o insumo em ${new Intl.ListFormat("pt-BR").format(vinculos)}.`
+        : "";
+    };
+    if (acao !== "reativar") {
+      const bloqueio = erroDeVinculo(db);
+      if (bloqueio) {
+        setErroVinculo(bloqueio);
+        return;
+      }
+    }
+    if (acao === "excluir" && !(await confirmarExclusao(insumo.nome))) return;
+    const mensagem = {
+      arquivar: "Insumo arquivado nesta operação.",
+      reativar: "Insumo reativado.",
+      excluir: "Insumo excluído.",
+    }[acao];
+    if (atualizar((dados) => {
+      if (acao !== "reativar") {
+        const bloqueio = erroDeVinculo(dados);
+        if (bloqueio) throw new Error(bloqueio);
+      }
+      if (acao === "excluir") {
+        dados.insumos = dados.insumos.filter((item) => item.id !== insumo.id);
+      } else {
+        const atual = dados.insumos.find((item) => item.id === insumo.id);
+        if (atual) atual.arquivado = acao === "arquivar";
+      }
+    }, mensagem)) setEdit(null);
+  }
   function gravarEmbalagens() {
     if (atualizar((draft) => {
       for (const modelo of embalagensBoraPendentes(draft.insumos)) {
@@ -265,12 +312,7 @@ export function Insumos() {
         {embalagensPendentes.length > 0 && (
           <button type="button" className="button" onClick={() => setCadastrarEmbalagens(true)}>Cadastrar embalagens do Bora</button>
         )}
-        <AddButton
-          onClick={() => {
-            setError("");
-            setEdit("new");
-          }}
-        >
+        <AddButton onClick={() => abrirInsumo("new")}>
           Novo insumo
         </AddButton>
       </div>
@@ -300,17 +342,14 @@ export function Insumos() {
                 role="button"
                 tabIndex={0}
                 aria-label={`Editar ${i.nome}`}
-                onClick={() => {
-                  setError("");
-                  setEdit(i);
-                }}
+                onClick={() => abrirInsumo(i)}
                 onKeyDown={(e) => {
                   if (
                     e.target === e.currentTarget &&
                     (e.key === "Enter" || e.key === " ")
                   ) {
                     e.preventDefault();
-                    setEdit(i);
+                    abrirInsumo(i);
                   }
                 }}
                 key={i.id}
@@ -335,10 +374,11 @@ export function Insumos() {
                   {precoPorMedida(i)}
                 </strong>
                 <button
+                  type="button"
                   className="button"
-                  onClick={() => {
-                    setError("");
-                    setEdit(i);
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    abrirInsumo(i);
                   }}
                 >
                   Editar / histórico
@@ -453,51 +493,18 @@ export function Insumos() {
                   ))}
               </Panel>
             )}
+            {erroVinculo && <p role="alert" className="notice warning">{erroVinculo}</p>}
             <div className="form-actions">
               {record && (
-                <button type="button" className="button" onClick={() => {
-                  const arquivado = !insumoArquivado(record);
-                  if (arquivado && (emCombo || [...db.produtos, ...(db.receitas ?? [])].some(
-                    (p) => p.itens.some((i) => i.insumo_id === record.id),
-                  ))) {
-                    avisar("Insumo em uso. Revise as fichas e os combos antes de arquivar.");
-                    return;
-                  }
-                  if (atualizar((d) => {
-                    const insumo = d.insumos.find((i) => i.id === record.id);
-                    if (insumo) insumo.arquivado = arquivado;
-                  }, arquivado ? "Insumo arquivado nesta operação." : "Insumo reativado.")) setEdit(null);
-                }}>
-                  {insumoArquivado(record) ? "Reativar insumo" : "Arquivar insumo"}
-                </button>
+                <>
+                  <button type="button" className="button" onClick={() => void alterarInsumo(record, insumoArquivado(record) ? "reativar" : "arquivar")}>
+                    {insumoArquivado(record) ? "Reativar insumo" : "Arquivar insumo"}
+                  </button>
+                  <button type="button" className="button danger" onClick={() => void alterarInsumo(record, "excluir")}>
+                    Excluir insumo
+                  </button>
+                </>
               )}
-              <button
-                type="button"
-                className="button danger"
-                onClick={async () => {
-                  if (!record || !(await confirmarExclusao(record.nome)))
-                    return;
-                  if (
-                    emCombo || db.produtos.some((p) =>
-                      p.itens.some((x) => x.insumo_id === record.id),
-                    ) ||
-                    db.receitas?.some((p) =>
-                      p.itens.some((x) => x.insumo_id === record.id),
-                    )
-                  ) {
-                    avisar("Insumo em uso. Remova das fichas e dos combos primeiro.");
-                    return;
-                  }
-                  if (
-                    atualizar((d) => {
-                      d.insumos = d.insumos.filter((i) => i.id !== record.id);
-                    })
-                  )
-                    setEdit(null);
-                }}
-              >
-                Excluir insumo
-              </button>
               <button className="button primary">Salvar insumo</button>
             </div>
           </form>

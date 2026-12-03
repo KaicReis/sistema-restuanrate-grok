@@ -38,18 +38,20 @@ export function FaturamentoMatriz({ setor }: { setor: string }) {
   const canaisVisiveis = canais.filter(({ id }) => canal === "todos" || id === canal);
   const comTotal = canaisVisiveis.length > 1;
   const linhas = setores.map(({ id, nome }) => {
-    const selecionadas = registro
-      ? selecionarLinhasVendas(registro, id, canaisVisiveis.map(({ id: canalId }) => canalId), coberturaSalao)
+    const detalhadas = registro
+      ? selecionarLinhasVendas(registro, id, canais.map(({ id: canalId }) => canalId), coberturaSalao)
       : [];
+    const temDetalhamento = detalhadas.length > 0;
+    const selecionadas = detalhadas.filter((linha) => canal === "todos" || linha.canal === canal);
     const subtotal = selecionadas.reduce((total, item) => total + item.subtotal, 0);
     const quantidade = selecionadas.reduce((total, item) => total + (item.pedidos ?? 0), 0);
     const ticket = selecionadas.some((item) => item.pedidos === undefined)
       ? null : ticketMedioAnotai(subtotal, quantidade);
     const valores = canaisVisiveis.map(({ id: canalId }) => {
-      if (canalId === "salao" && (coberturaSalao === "ausente")) return null;
+      if (!temDetalhamento || (canalId === "salao" && coberturaSalao === "ausente")) return null;
       return selecionadas.find((item) => item.canal === canalId)?.subtotal ?? 0;
     });
-    return { id, nome, valores, subtotal, ticket };
+    return { id, nome, temDetalhamento, valores, subtotal, ticket };
   });
   const totais = canaisVisiveis.map((_, indice) => {
     const valores = linhas.flatMap(({ valores }) => valores[indice] === null ? [] : [valores[indice]]);
@@ -141,17 +143,17 @@ export function FaturamentoMatriz({ setor }: { setor: string }) {
                   </tr>
                 </thead>
                 <tbody>
-                  {linhas.map(({ id, nome, valores, subtotal, ticket }) => (
+                  {linhas.map(({ id, nome, temDetalhamento, valores, subtotal, ticket }) => (
                     <tr key={id}>
                       <th scope="row">{grupo ? <button type="button" className="text-button" onClick={() => selecionar(id)}>{nome}</button> : nome}</th>
-                      {valores.map((valor, indice) => (
-                        <td key={canaisVisiveis[indice].id}>{valor === null ? "Sem cobertura" : dinheiro(valor)}</td>
-                      ))}
-                      {comTotal && (
-                        <td className="faturamento-matriz-total">
-                          {dinheiro(subtotal)}
-                        </td>
-                      )}
+                      {temDetalhamento ? (
+                        <>
+                          {valores.map((valor, indice) => (
+                            <td key={canaisVisiveis[indice].id}>{valor === null ? "Sem cobertura" : dinheiro(valor)}</td>
+                          ))}
+                          {comTotal && <td className="faturamento-matriz-total">{dinheiro(subtotal)}</td>}
+                        </>
+                      ) : <td colSpan={canaisVisiveis.length + Number(comTotal)}>Sem detalhamento</td>}
                       <td>{ticket === null ? "—" : dinheiro(ticket)}</td>
                     </tr>
                   ))}
@@ -163,7 +165,7 @@ export function FaturamentoMatriz({ setor }: { setor: string }) {
                       {totais.map((valor, indice) => (
                         <td key={canaisVisiveis[indice].id}>{valor === null ? "Sem cobertura" : dinheiro(valor)}</td>
                       ))}
-                      {comTotal && <td>{dinheiro(total)}</td>}
+                      {comTotal && <td>{totais.every((valor) => valor === null) ? "—" : dinheiro(total)}</td>}
                       <td>{ticketDaVila === null ? "—" : dinheiro(ticketDaVila)}</td>
                     </tr>
                   </tfoot>
