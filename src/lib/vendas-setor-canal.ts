@@ -158,6 +158,8 @@ function paraCentavos(texto: string, local: string) {
   return centavos;
 }
 
+export { lerCsv as lerArquivoCsv, coluna as indiceColunaCsv, diaPedido as dataCsv, paraCentavos as centavosCsv };
+
 function modalidade(valor: string, local: string): CanalVenda {
   const nome = normalizar(valor);
   if (nome === "retirado no estabelecimento") return "retirada";

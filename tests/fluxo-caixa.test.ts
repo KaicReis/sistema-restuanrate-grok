@@ -26,6 +26,23 @@ const movimento = (
 });
 
 describe("fluxo de caixa", () => {
+  it("preserva o vínculo da compra com o extrato e rejeita o mesmo débito em outro lançamento", () => {
+    const db = criarBase();
+    const extratoOfxId = `ofx-${"a".repeat(64)}`;
+    db.compras = [{
+      id: "nota-1", restaurante_id: "bora", fornecedor: "Fornecedor da compra",
+      data: "2026-10-10", totalNota: 150, itens: [],
+      originais: { registro: "resumo-documento", numeroDocumento: "1" },
+    }];
+    const conciliado = movimento({ tipo: "saida", categoria: "Fornecedores", compra_id: "nota-1", extratoOfxId });
+    db.movimentosCaixa = [conciliado];
+    expect(validarBackup(db).movimentosCaixa).toEqual([conciliado]);
+
+    const duplicado = movimento({ id: extratoOfxId, tipo: "saida", categoria: "Fornecedores" });
+    expect(() => validarBackup({ ...db, movimentosCaixa: [conciliado, duplicado] })).toThrow(/mais de uma vez/);
+    expect(() => validarBackup({ ...db, movimentosCaixa: [{ ...conciliado, situacao: "previsto", vencimento: conciliado.data }] })).toThrow();
+  });
+
   it("soma valores confirmados e a confirmar sem duplicar um lançamento", () => {
     const pendente = movimento({
       id: "aluguel",

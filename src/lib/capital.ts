@@ -10,6 +10,7 @@ export interface Capital {
   fornecedores?: number;
   estoqueReais?: number;
   estoqueDias?: number;
+  estoqueEstimado?: boolean;
   fixos?: number;
   aluguel?: number;
   reserva?: number;
@@ -23,13 +24,20 @@ export function despesasRecorrentesCapital(db: Database, id: string, mes: string
   return { fixos, aluguel };
 }
 
-// Valores monetários em centavos. Mês gerencial de 30 dias; reserva em centavos.
+const valid = (v: number | undefined): v is number =>
+  v !== undefined && Number.isFinite(v) && v >= 0;
+
+export function custoDiarioCapital({ compras, fixos, aluguel }: Pick<Capital, "compras" | "fixos" | "aluguel">) {
+  if (!valid(compras) || !valid(fixos) || !valid(aluguel)) return null;
+  return (compras + fixos + aluguel) / 30;
+}
+
+// Valores monetários em centavos. Mês gerencial de 30 dias e reserva em centavos.
 export function calcularCapital(c: Capital) {
   const pendentes: string[] = [];
-  const valid = (v: number | undefined) =>
-    v !== undefined && Number.isFinite(v) && v >= 0;
-  const estoqueEmDias = valid(c.estoqueDias);
-  const estoqueEmReais = valid(c.estoqueReais);
+  const { estoqueDias, estoqueReais } = c;
+  const estoqueEmDias = valid(estoqueDias);
+  const estoqueEmReais = valid(estoqueReais);
   for (const [key, label] of [
     ["compras", "Compras mensais"],
     ["fornecedores", "Prazo dos fornecedores"],
@@ -43,37 +51,22 @@ export function calcularCapital(c: Capital) {
   if (!estoqueEmDias && !estoqueEmReais)
     pendentes.push("Estoque médio em reais ou dias");
   const mix = c.pagamentos.reduce((s, p) => s + (p.percentual ?? 0), 0);
-  if (
-    !c.pagamentos.length ||
-    Math.abs(mix - 100) > 0.001 ||
-    c.pagamentos.some(
-      (p) =>
-        !valid(p.percentual) ||
-        p.percentual! > 100 ||
-        (p.percentual! > 0 && !valid(p.dias)),
-    )
-  )
-    pendentes.push("Mix de pagamentos completo (100%) e prazos");
-  if (pendentes.length)
-    return {
-      pendentes,
-      necessario: null,
-      pmr: null,
-      pme: null,
-      pmp: null,
-      ciclo: null,
-      diario: null,
-    };
-  const pmr = c.pagamentos.reduce(
-    (s, p) => s + (p.percentual! * (p.dias ?? 0)) / 100,
-    0,
+  const mixCompleto = Math.abs(mix - 100) <= 0.001 && c.pagamentos.every(
+    ({ percentual, dias }) => valid(percentual) && percentual <= 100 && (percentual === 0 || valid(dias)),
   );
-  const pme = estoqueEmDias
-    ? c.estoqueDias!
-    : c.estoqueReais! / (c.compras! / 30);
-  const pmp = c.fornecedores!,
-    ciclo = pmr + pme - pmp,
-    diario = (c.compras! + c.fixos! + c.aluguel!) / 30;
+  if (!mixCompleto) pendentes.push("Mix de pagamentos completo (100%) e prazos");
+
+  const pmr = mixCompleto ? c.pagamentos.reduce(
+    (total, { percentual, dias }) => percentual ? total + (percentual * (dias ?? 0)) / 100 : total,
+    0,
+  ) : null;
+  let pme: number | null = null;
+  if (estoqueEmDias) pme = estoqueDias;
+  else if (estoqueEmReais && valid(c.compras) && c.compras > 0) pme = estoqueReais / (c.compras / 30);
+  const pmp = valid(c.fornecedores) ? c.fornecedores : null;
+  const ciclo = pmr !== null && pme !== null && pmp !== null ? pmr + pme - pmp : null;
+  const diario = custoDiarioCapital(c);
+  const necessarioSemReserva = ciclo !== null && diario !== null ? Math.max(0, ciclo * diario) : null;
   return {
     pendentes,
     pmr,
@@ -81,6 +74,8 @@ export function calcularCapital(c: Capital) {
     pmp,
     ciclo,
     diario,
-    necessario: Math.round(Math.max(0, ciclo * diario) + c.reserva!),
+    necessarioSemReserva,
+    necessario: necessarioSemReserva !== null && valid(c.reserva) && !pendentes.length
+      ? Math.round(necessarioSemReserva + c.reserva) : null,
   };
 }
