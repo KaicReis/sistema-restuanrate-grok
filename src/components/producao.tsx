@@ -80,6 +80,17 @@ function precoPorMedida(insumo: PrecoInsumo) {
   return preco ? `${moedaInsumo.format(preco.valor / 100)} / ${preco.unidade}` : "Preço pendente";
 }
 
+function precoPosterior(insumo: Insumo, mes: string) {
+  const historico = Object.entries(insumo.historicoPrecos ?? {})
+    .filter(([competencia]) => competencia > mes)
+    .sort(([a], [b]) => a.localeCompare(b));
+  for (const [competencia, preco] of historico) {
+    if (normalizarPrecoInsumo(preco)) {
+      return `Preço em ${competencia.split("-").reverse().join("/")} · ${precoPorMedida(preco)}`;
+    }
+  }
+}
+
 function dadosVisiveisDaCompra(insumo: Insumo, linha: Parameters<typeof referenciaDaLinha>[0]) {
   const lote = referenciaDaLinha(linha);
   const unidades = insumo.unidadesNaCompra === undefined ? undefined :
@@ -143,6 +154,11 @@ export function Insumos() {
     record = edit && edit !== "new" ? edit : null;
   const referencia = record ? compraDeReferencia(db, record, mes) : undefined;
   const dadosVisiveis = record && referencia ? dadosVisiveisDaCompra(record, referencia.linha) : record;
+  const pendentes = rows.filter((i) => i.precoPendente && !insumoArquivado(i));
+  const referenciasPosteriores = new Map(pendentes.flatMap((insumo) => {
+    const preco = precoPosterior(insumo, mes);
+    return preco ? [[insumo.id, preco] as const] : [];
+  }));
   const embalagensPendentes = restaurante.id === "bora" ? embalagensBoraPendentes(db.insumos) : [];
   const setor = restaurante.id;
   const alertas = useMemo(() => alertasDeInsumos(db, setor, mes, altaManual), [db, setor, mes, altaManual]);
@@ -324,7 +340,7 @@ export function Insumos() {
       <AlertasInsumos alertas={alertas} />
       <Panel
         title={`Insumos de ${restaurante.nome}`}
-        subtitle={`${rows.filter((i) => i.precoPendente && !insumoArquivado(i)).length} preços pendentes`}
+        subtitle={`${pendentes.length} preços pendentes no mês${referenciasPosteriores.size ? ` · ${referenciasPosteriores.size} com preço cadastrado depois` : ""}`}
       >
         {rows
           .filter(
@@ -370,9 +386,10 @@ export function Insumos() {
                     )}
                   </small>
                 </div>
-                <strong className={i.precoPendente ? "negative" : ""}>
-                  {precoPorMedida(i)}
-                </strong>
+                <div>
+                  <strong className={i.precoPendente ? "negative" : ""}>{precoPorMedida(i)}</strong>
+                  {referenciasPosteriores.has(i.id) && <small>{referenciasPosteriores.get(i.id)}</small>}
+                </div>
                 <button
                   type="button"
                   className="button"

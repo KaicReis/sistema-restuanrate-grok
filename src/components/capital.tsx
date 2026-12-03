@@ -3,6 +3,7 @@ import { useState, useRef, useEffect } from "react";
 import { Numeric } from "./numeric";
 import { useSistema } from "./context";
 import { calcularCapital, despesasRecorrentesCapital, type Capital } from "@/lib/capital";
+import { montarRelatorio } from "@/lib/relatorios";
 import { operacoes } from "@/lib/v2";
 import { Panel } from "./ui";
 const brl = (n: number) =>
@@ -92,9 +93,14 @@ export function CapitalGiro({
   }
   const c = draft;
   const despesas = despesasRecorrentesCapital(db, restaurante.id, mes);
-  const result = calcularCapital({
-    ...c, fixos: c.fixos ?? despesas.fixos, aluguel: c.aluguel ?? despesas.aluguel,
-  });
+  const fixos = c.fixos ?? despesas.fixos;
+  const aluguel = c.aluguel ?? despesas.aluguel;
+  const result = calcularCapital({ ...c, fixos, aluguel });
+  const { compras: comprasRegistradas, quantidadeCompras } = montarRelatorio(db, mes, restaurante.id, 1).atual;
+  const custosDaPrevia = [c.compras ?? comprasRegistradas, fixos, aluguel];
+  const custoDiarioPreliminar = custosDaPrevia.every(
+    (valor) => typeof valor === "number" && Number.isFinite(valor) && valor >= 0,
+  ) ? custosDaPrevia.reduce<number>((total, valor) => total + (valor ?? 0), 0) / 30 : null;
   function save(next: Capital) {
     setDraft(next);
     latest.current = next;
@@ -130,6 +136,30 @@ export function CapitalGiro({
           <>Pendente: {result.pendentes.join("; ")}</>
         ) : (
           <h2>O capital de giro necessário é {brl(result.necessario)}</h2>
+        )}
+      </div>
+      <div className="notice">
+        {comprasRegistradas === null ? (
+          <p>Sem documentos registrados na aba Compras nesta competência.</p>
+        ) : (
+          <>
+            <p>
+              Compras registradas no mês <strong>{brl(comprasRegistradas)}</strong> · {quantidadeCompras}{" "}
+              {quantidadeCompras === 1 ? "documento" : "documentos"} na aba Compras.
+            </p>
+            <p>Confira a cobertura do mês e desconte itens fora da operação ou já incluídos nos fixos.</p>
+            {c.compras === undefined && (
+              <button type="button" className="button" onClick={() => save({ ...c, compras: comprasRegistradas })}>
+                Usar compras registradas
+              </button>
+            )}
+          </>
+        )}
+        {result.necessario === null && custoDiarioPreliminar !== null && (
+          <p>
+            Custo diário preliminar <strong>{brl(custoDiarioPreliminar)}</strong> · inclui compras{" "}
+            {c.compras === undefined ? "registradas" : "informadas"}, fixos e aluguel.
+          </p>
         )}
       </div>
       <p>
