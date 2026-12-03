@@ -47,7 +47,7 @@ import { dnaComRateio } from "@/lib/v2";
 import { Insumos, Fichas, Receitas } from "./producao";
 import { Combos } from "./combos";
 import { Precos } from "./precos";
-import { Modal } from "./ui";
+import { AvisoSistema, Modal } from "./ui";
 const pages = [
   { id: "relatorios", label: "Relatórios", icon: ChartColumnIncreasing },
   { id: "dre", label: "DRE gerencial", icon: ChartNoAxesCombined },
@@ -88,6 +88,8 @@ const paginasConsulta = new Set<Page>(["visao", "relatorios", "dre", "equilibrio
 // Estes editores inicializam os campos a partir dos dados carregados.
 const paginasComCamposLocais = new Set<Page>(["dna", "capital", "precos"]);
 const ordemOperacoes = ["a-vila", "bora", "nativos", "bar"];
+const primeiroAno = 2000, ultimoAno = 2100;
+const primeiroMes = `${primeiroAno}-01`, ultimoMes = `${ultimoAno}-12`;
 type Selecao = { id: string; mes: string; page: Page; filtro: string };
 
 function manterSelecao(selecao: Selecao, db: Database): Selecao {
@@ -115,6 +117,7 @@ export default function Sistema() {
   const [db, setDb] = useState<Database | null>(null),
     [menu, setMenu] = useState(false),
     [message, setMessage] = useState(""),
+    [saindo, setSaindo] = useState(false),
     [erro, setErro] = useState(""),
     [backup, setBackup] = useState<Database | null>(null),
     [help, setHelp] = useState(false),
@@ -123,6 +126,7 @@ export default function Sistema() {
   const input = useRef<HTMLInputElement>(null);
   const abrirMenu = useRef<HTMLButtonElement>(null);
   const fecharMenu = useRef<HTMLButtonElement>(null);
+  const retornarAoMenu = useRef(false);
   const atual = useRef<Database | null>(null);
   useEffect(() => {
     function carregar(data: Database) {
@@ -161,6 +165,16 @@ export default function Sistema() {
     setMenu(false);
     requestAnimationFrame(() => abrirMenu.current?.focus());
   }
+  function abrirJanelaDoMenu(abrir: () => void) {
+    retornarAoMenu.current = menu;
+    setMenu(false);
+    abrir();
+  }
+  function fecharJanelaDoMenu(fechar: () => void) {
+    fechar();
+    if (retornarAoMenu.current) requestAnimationFrame(() => abrirMenu.current?.focus());
+    retornarAoMenu.current = false;
+  }
   function atualizar(
     change: (draft: Database) => void,
     mensagem = cloud.mode === "cloud"
@@ -187,7 +201,8 @@ export default function Sistema() {
     }
   }
   function prepararNavegacao(destino: Selecao) {
-    if (!destino.mes || !atual.current?.restaurantes.some((r) => r.id === destino.id)) return false;
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(destino.mes) || destino.mes < primeiroMes || destino.mes > ultimoMes ||
+      !atual.current?.restaurantes.some((r) => r.id === destino.id)) return false;
     if (
       document.querySelector('[data-dirty="true"]') &&
       !confirm("Há alterações sem salvar. Sair assim mesmo?")
@@ -201,6 +216,11 @@ export default function Sistema() {
       !paginasConsolidado.includes(page);
     const destino: Selecao = { ...selecao, id: next, mes: month, page: mudarParaVisao ? "visao" : page };
     if (prepararNavegacao(destino)) setSelecao(destino);
+  }
+  function mudarMes(passo: -1 | 1) {
+    const data = new Date(`${mes}-01T12:00:00Z`);
+    data.setUTCMonth(data.getUTCMonth() + passo);
+    selecionar(id, data.toISOString().slice(0, 7));
   }
   function prepararEdicao(operacao: string, month: string) {
     if (!atual.current) return false;
@@ -294,7 +314,7 @@ export default function Sistema() {
             </button>
           </Modal>
         )}
-        {message && <p role="alert">{message}</p>}
+        {message && <AvisoSistema mensagem={message} fechar={() => setMessage("")} />}
       </main>
     );
   const restaurante =
@@ -414,10 +434,7 @@ export default function Sistema() {
               ))}
             <button
               className="nav-item"
-              onClick={() => {
-                setBackupMenu(true);
-                setMenu(false);
-              }}
+              onClick={() => abrirJanelaDoMenu(() => setBackupMenu(true))}
             >
               <Archive size={19} />
               Backup
@@ -426,10 +443,7 @@ export default function Sistema() {
           <div className="sidebar-bottom">
             <button
               className="nav-item"
-              onClick={() => {
-                setMenu(false);
-                setHelp(true);
-              }}
+              onClick={() => abrirJanelaDoMenu(() => setHelp(true))}
             >
               <CircleHelp size={18} />
               Entenda o DNA
@@ -497,11 +511,8 @@ export default function Sistema() {
                     type="button"
                     className="icon-button"
                     aria-label="Mês anterior"
-                    onClick={() => {
-                      const date = new Date(`${mes}-01T12:00:00Z`);
-                      date.setUTCMonth(date.getUTCMonth() - 1);
-                      selecionar(id, date.toISOString().slice(0, 7));
-                    }}
+                    disabled={mes <= primeiroMes}
+                    onClick={() => mudarMes(-1)}
                   >
                     <ChevronLeft />
                   </button>
@@ -524,23 +535,17 @@ export default function Sistema() {
                   <input
                     type="number"
                     aria-label="Ano"
-                    min="2000"
-                    max="2100"
+                    min={primeiroAno}
+                    max={ultimoAno}
                     value={mes.slice(0, 4)}
-                    onChange={(e) => {
-                      if (/^20\d{2}$|^2100$/.test(e.target.value))
-                        selecionar(id, `${e.target.value}-${mes.slice(5)}`);
-                    }}
+                    onChange={(e) => selecionar(id, `${e.target.value}-${mes.slice(5)}`)}
                   />
                   <button
                     type="button"
                     className="icon-button"
                     aria-label="Próximo mês"
-                    onClick={() => {
-                      const date = new Date(`${mes}-01T12:00:00Z`);
-                      date.setUTCMonth(date.getUTCMonth() + 1);
-                      selecionar(id, date.toISOString().slice(0, 7));
-                    }}
+                    disabled={mes >= ultimoMes}
+                    onClick={() => mudarMes(1)}
                   >
                     <ChevronRight />
                   </button>
@@ -598,7 +603,7 @@ export default function Sistema() {
         </div>
       </div>
       {backupMenu && (
-        <Modal title="Configuração › Backup" close={() => setBackupMenu(false)}>
+        <Modal title="Configuração › Backup" close={() => fecharJanelaDoMenu(() => setBackupMenu(false))}>
           <div className="backup-actions">
             <button className="button" onClick={exportar}>
               <ArrowDownToLine size={18} />
@@ -611,28 +616,23 @@ export default function Sistema() {
             {cloud.mode === "cloud" && (
               <button
                 className="button"
-                disabled={cloud.saving || cloud.error}
-                onClick={cloud.logout}
+                disabled={saindo || cloud.saving || cloud.error}
+                onClick={async () => {
+                  setSaindo(true);
+                  if (!(await cloud.logout())) {
+                    setSaindo(false);
+                    setMessage("Não foi possível sair. Tente novamente.");
+                  }
+                }}
               >
-                Sair
+                {saindo ? "Saindo…" : "Sair"}
               </button>
             )}
           </div>
         </Modal>
       )}
       {upload}
-      {message && (
-        <div className="toast" role="status">
-          <span>{message}</span>
-          <button
-            className="icon-button"
-            aria-label="Dispensar aviso"
-            onClick={() => setMessage("")}
-          >
-            <X size={16} />
-          </button>
-        </div>
-      )}
+      {message && <AvisoSistema mensagem={message} fechar={() => setMessage("")} />}
       {backup && (
         <Modal title="Importar backup" close={() => setBackup(null)}>
           <div className="notice warning">
@@ -656,7 +656,7 @@ export default function Sistema() {
         </Modal>
       )}
       {help && (
-        <Modal title="Como o DNA funciona" close={() => setHelp(false)}>
+        <Modal title="Como o DNA funciona" close={() => fecharJanelaDoMenu(() => setHelp(false))}>
           <div className="help-content">
             <p>
               O DNA reúne o faturamento, as despesas operacionais, os impostos e

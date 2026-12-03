@@ -56,7 +56,7 @@ const CloudContext = createContext({
   retry: () => {},
   exportDraft: () => {},
   reloadCloud: () => {},
-  logout: () => {},
+  logout: async () => false,
 });
 export const useCloud = () => useContext(CloudContext);
 export function CloudIndicator() {
@@ -362,9 +362,15 @@ export function Cloud({ children }: { children: ReactNode }) {
             window.location.reload();
           },
           logout: async () => {
-            if (pending.current || stopped.current) return;
-            await fetch("/api/auth", { method: "DELETE" });
+            if (pending.current || stopped.current) return false;
+            try {
+              const resposta = await fetch("/api/auth", { method: "DELETE" });
+              if (!resposta.ok) return false;
+            } catch {
+              return false;
+            }
             window.location.reload();
+            return true;
           },
         }}
       >
