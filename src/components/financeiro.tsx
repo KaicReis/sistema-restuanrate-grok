@@ -382,7 +382,7 @@ const camposAliquota = [
 ] as const;
 
 type BaseEquilibrio = ReturnType<typeof baseEquilibrio>;
-type Simulacao = Pick<BaseEquilibrio, "fixos" | "aliquotas">;
+type Simulacao = Pick<BaseEquilibrio, "fixos" | "aliquotas"> & { margemDireta: number | null };
 
 function formatarAliquota(valor: number | null) {
   return valor === null
@@ -398,14 +398,25 @@ export function PontoEquilibrio() {
   const [dias, setDias] = useState("");
   const [simulacao, setSimulacao] = useState<Simulacao | null>(null);
   const [mostrarForm, setMostrarForm] = useState(false);
+  const [margemDigitada, setMargemDigitada] = useState("");
   const [erro, setErro] = useState("");
   const base = baseEquilibrio(db, mes, restaurante.id);
+  const dre = demonstrativo(db, mes, restaurante.id);
+  const receitaEstimada = base.receitaReal === null ? dre.receitaEstimada : null;
+  const pendencias = [
+    base.receitaReal === null && "receita realizada com cobertura completa",
+    dre.cmv === null && "CMV real",
+    dre.variaveis === null && "taxas e despesas variáveis realizadas",
+    dre.impostos === null && "impostos realizados",
+    base.fixos === null && "despesas fixas com aluguel",
+  ].filter((campo): campo is string => typeof campo === "string");
   const { fixos, aliquotas } = simulacao ?? base;
   const { cmv, variaveis, impostos } = aliquotas;
-  const margemContribuicao =
+  const margemDireta = simulacao?.margemDireta ?? null;
+  const margemContribuicao = margemDireta ?? (
     cmv === null || variaveis === null || impostos === null
       ? null
-      : Number((1 - cmv - variaveis - impostos).toFixed(12));
+      : Number((1 - cmv - variaveis - impostos).toFixed(12)));
   const [ano, mesNumero] = mes.split("-").map(Number);
   const diasNoMes = new Date(Date.UTC(ano, mesNumero, 0)).getUTCDate();
   const diasRestantes =
@@ -430,16 +441,23 @@ export function PontoEquilibrio() {
     const dados = new FormData(event.currentTarget);
     try {
       const valorFixo = formString(dados, "fixos");
+      const margem = formString(dados, "margemDireta");
+      const margemPercentual = margem === "" ? null : numeroBR(margem);
+      if (margemPercentual !== null && (margemPercentual < 0 || margemPercentual > 100))
+        throw new Error("Informe uma margem de contribuição entre 0% e 100%.");
       const novo: Simulacao = {
         fixos: valorFixo === "" ? null : paraCentavos(valorFixo),
         aliquotas: { ...aliquotas },
+        margemDireta: margemPercentual === null ? null : margemPercentual / 100,
       };
-      for (const { nome } of camposAliquota) {
-        const valor = formString(dados, nome);
-        const numero = valor === "" ? null : numeroBR(valor);
-        if (numero !== null && (numero < 0 || numero > 100))
-          throw new Error("Informe percentuais entre 0% e 100%.");
-        novo.aliquotas[nome] = numero === null ? null : numero / 100;
+      if (margemPercentual === null) {
+        for (const { nome } of camposAliquota) {
+          const valor = formString(dados, nome);
+          const numero = valor === "" ? null : numeroBR(valor);
+          if (numero !== null && (numero < 0 || numero > 100))
+            throw new Error("Informe percentuais entre 0% e 100%.");
+          novo.aliquotas[nome] = numero === null ? null : numero / 100;
+        }
       }
       setSimulacao(novo);
       setMostrarForm(false);
@@ -475,6 +493,7 @@ export function PontoEquilibrio() {
             className="button cream"
             onClick={() => {
               setErro("");
+              setMargemDigitada(formatarAliquota(margemDireta));
               setMostrarForm(true);
             }}
           >
@@ -489,10 +508,13 @@ export function PontoEquilibrio() {
             </strong>
           </div>
           <div>
-            <span>Receita registrada após abatimentos</span>
+            <span>{receitaEstimada
+              ? receitaEstimada.aposAbatimentos === null ? "Vendas brutas estimadas" : "Receita estimada após abatimentos"
+              : "Receita registrada após abatimentos"}</span>
             <strong>
-              <Valor value={base.receitaReal} />
+              <Valor value={base.receitaReal ?? receitaEstimada?.aposAbatimentos ?? receitaEstimada?.valor ?? null} />
             </strong>
+            {receitaEstimada?.periodoAte && <span>Itens até {receitaEstimada.periodoAte.split("-").reverse().join("/")}</span>}
           </div>
           <div>
             <span>Quanto falta vender</span>
@@ -517,15 +539,23 @@ export function PontoEquilibrio() {
         )}
       </section>
 
-      {(fixos === null ||
-        margemContribuicao === null ||
-        margemContribuicao <= 0) && (
+      {pendencias.length > 0 && (
         <div className="notice warning financeiro-notice">
           <CircleAlert size={18} aria-hidden="true" />
           <p>
-            {margemContribuicao !== null && margemContribuicao <= 0
-              ? "Com estas taxas, CMV e impostos, a margem de contribuição não é positiva. Revise os percentuais para encontrar um ponto de equilíbrio."
-              : "Preencha os custos realizados no DRE ou informe os valores faltantes em Simular cenário para calcular o ponto de equilíbrio."}
+            Para fechar a base do mês, confira {new Intl.ListFormat("pt-BR").format(pendencias)}.
+            {base.receitaReal === null && " O valor que falta vender depende da receita realizada."}
+          </p>
+        </div>
+      )}
+      {((margemContribuicao !== null && margemContribuicao <= 0) ||
+        (pendencias.length === 0 && margemContribuicao === null)) && (
+        <div className="notice warning financeiro-notice">
+          <CircleAlert size={18} aria-hidden="true" />
+          <p>
+            {margemContribuicao === null
+              ? "Uma receita realizada positiva permite calcular os percentuais do mês. Use Simular cenário para testar uma margem."
+              : "Informe uma margem de contribuição positiva para calcular o ponto de equilíbrio."}
           </p>
         </div>
       )}
@@ -542,7 +572,7 @@ export function PontoEquilibrio() {
                 <Valor value={fixos} />
               </dd>
             </div>
-            {camposAliquota.map(({ nome, rotulo }) => (
+            {margemDireta === null && camposAliquota.map(({ nome, rotulo }) => (
               <div key={nome}>
                 <dt>{rotulo}</dt>
                 <dd>
@@ -551,7 +581,7 @@ export function PontoEquilibrio() {
               </div>
             ))}
             <div className="financeiro-subtotal">
-              <dt>Margem de contribuição</dt>
+              <dt>{margemDireta === null ? "Margem de contribuição" : "Margem de contribuição informada"}</dt>
               <dd>
                 {margemContribuicao === null
                   ? "—"
@@ -615,8 +645,8 @@ export function PontoEquilibrio() {
         >
           <form onSubmit={aplicar}>
             <p className="financeiro-field-note">
-              Inclua o aluguel na despesa fixa e use taxas representativas das
-              suas vendas. Os valores do cenário ficam nesta tela.
+              Inclua o aluguel na despesa fixa. Informe uma margem de contribuição ou preencha os percentuais de custo.
+              Os valores do cenário ficam nesta tela.
             </p>
             <div className="financeiro-form-grid">
               <Field label="Despesas fixas com aluguel (R$)">
@@ -628,12 +658,22 @@ export function PontoEquilibrio() {
                   defaultValue={fixos === null ? "" : fixos / 100}
                 />
               </Field>
+              <Field label="Margem de contribuição (%)" hint="Opcional. Use a margem após CMV, taxas e impostos.">
+                <Numeric
+                  name="margemDireta"
+                  min={0}
+                  max={100}
+                  value={margemDigitada}
+                  onChange={(event) => setMargemDigitada(event.target.value)}
+                />
+              </Field>
               {camposAliquota.map(({ nome, rotulo }) => (
                 <Field key={nome} label={`${rotulo} (%)`}>
                   <Numeric
                     name={nome}
                     min={0}
                     max={100}
+                    disabled={margemDigitada !== ""}
                     defaultValue={formatarAliquota(aliquotas[nome])}
                   />
                 </Field>
