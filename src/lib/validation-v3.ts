@@ -14,6 +14,7 @@ export const capitalSchema = z.object({
   fornecedores: num.optional(),
   estoqueReais: num.optional(),
   estoqueDias: num.optional(),
+  estoqueEstimado: z.boolean().optional(),
   fixos: num.optional(),
   aluguel: num.optional(),
   reserva: num.optional(),
@@ -46,6 +47,7 @@ const movimentoCaixa = z
     valorCentavos: centavosCaixa.positive(),
     compra_id: z.string().min(1).optional(),
     vencimento: z.iso.date().optional(),
+    extratoOfxId: z.string().regex(/^ofx-[a-f0-9]{64}$/).optional(),
   })
   .refine(
     (m) =>
@@ -60,6 +62,10 @@ const movimentoCaixa = z
           m.categoria === "Fornecedores" &&
           (m.situacao === "realizado" || (m.vencimento !== undefined && m.data === m.vencimento)),
     "Vínculo ou vencimento da conta a pagar inválido.",
+  )
+  .refine(
+    (m) => m.extratoOfxId === undefined || (m.compra_id !== undefined && m.tipo === "saida" && m.situacao === "realizado"),
+    "Vínculo com o extrato inválido.",
   );
 const centavosDre = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 const fechamentoFinanceiro = z

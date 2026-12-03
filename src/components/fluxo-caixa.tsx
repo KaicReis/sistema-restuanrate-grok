@@ -268,6 +268,7 @@ export function FluxoCaixa() {
                     <span>
                       {dataBR(m.data)} · {m.categoria}
                       {m.compra_id ? " · Compra" : ""}
+                      {m.extratoOfxId ? " · Conciliado com OFX" : ""}
                       {consolidado ? ` · ${nomes.get(m.restaurante_id)}` : ""}
                     </span>
                   </div>
@@ -476,6 +477,7 @@ function MovimentoEditor({
 }) {
   const { atualizar } = useSistema();
   const compra = movimento?.compra_id ? movimento : undefined;
+  const conciliado = Boolean(compra?.extratoOfxId);
   const [tipo, setTipo] = useState<TipoCaixa>(movimento?.tipo ?? "entrada");
   const [situacao, setSituacao] = useState<SituacaoCaixa>(
     movimento?.situacao ?? "previsto",
@@ -536,7 +538,10 @@ function MovimentoEditor({
               if (!atual) throw new Error("O lançamento da compra foi alterado. Abra-o novamente.");
               if (atual.situacao === "realizado" && situacao === "previsto")
                 throw new Error("Esta conta já foi paga.");
+              if (atual.extratoOfxId && (data !== atual.data || valorCentavos !== atual.valorCentavos))
+                throw new Error("A data e o valor desta compra estão conciliados com o extrato.");
               if (situacao === "realizado") registro.vencimento = atual.vencimento;
+              registro.extratoOfxId = atual.extratoOfxId;
             }
             draft.movimentosCaixa = movimento
               ? (draft.movimentosCaixa ?? []).map((item) =>
@@ -615,12 +620,13 @@ function MovimentoEditor({
             label={compra
               ? situacao === "previsto" ? "Vencimento" : "Data de pagamento"
               : situacao === "previsto" ? "Data prevista" : "Data efetiva"}
-            hint={movimento ? "A competência acompanha a data." : undefined}
+            hint={conciliado ? "Data confirmada pelo extrato OFX." : movimento ? "A competência acompanha a data." : undefined}
           >
             <input
               type="date"
               name="data"
               required
+              readOnly={conciliado}
               min={movimento ? undefined : primeiroDia}
               max={
                 movimento
@@ -641,6 +647,7 @@ function MovimentoEditor({
               moeda
               name="valor"
               required
+              readOnly={conciliado}
               min={0.01}
               max={limiteReais}
               placeholder="0,00"

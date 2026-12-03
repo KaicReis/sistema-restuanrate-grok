@@ -2,7 +2,7 @@
 import { useState, useRef, useEffect } from "react";
 import { Numeric } from "./numeric";
 import { useSistema } from "./context";
-import { calcularCapital, despesasRecorrentesCapital, type Capital } from "@/lib/capital";
+import { calcularCapital, custoDiarioCapital, despesasRecorrentesCapital, type Capital } from "@/lib/capital";
 import { montarRelatorio } from "@/lib/relatorios";
 import { operacoes } from "@/lib/v2";
 import { Panel } from "./ui";
@@ -63,6 +63,7 @@ export function CapitalGiro({
       const despesas = despesasRecorrentesCapital(db, r.id, mes);
       return {
         r,
+        estoqueEstimado: c?.estoqueEstimado,
         result: c ? calcularCapital({
           ...c, fixos: c.fixos ?? despesas.fixos, aluguel: c.aluguel ?? despesas.aluguel,
         }) : null,
@@ -72,18 +73,19 @@ export function CapitalGiro({
       (x) =>
         x.result?.necessario !== null && x.result?.necessario !== undefined,
     );
+    const temEstimativa = results.some(({ estoqueEstimado }) => estoqueEstimado);
     return (
       <Panel title="Capital de giro · A Vila">
         <h2>
           {completo
-            ? `Seu capital de giro necessário é ${brl(results.reduce((s, x) => s + x.result!.necessario!, 0))}`
+            ? `${temEstimativa ? "Capital de giro no cenário com estoque estimado" : "Seu capital de giro necessário é"} ${brl(results.reduce((s, x) => s + x.result!.necessario!, 0))}`
             : "Consolidado pendente de preenchimento"}
         </h2>
-        {results.map(({ r, result }) => (
+        {results.map(({ r, result, estoqueEstimado }) => (
           <p key={r.id}>
             {r.nome}:{" "}
             {result?.necessario != null
-              ? brl(result.necessario)
+              ? `${brl(result.necessario)}${estoqueEstimado ? " (estoque estimado)" : ""}`
               : result?.pendentes.join(", ") ||
                 "Preencha o capital de giro da operação"}
           </p>
@@ -97,10 +99,9 @@ export function CapitalGiro({
   const aluguel = c.aluguel ?? despesas.aluguel;
   const result = calcularCapital({ ...c, fixos, aluguel });
   const { compras: comprasRegistradas, quantidadeCompras } = montarRelatorio(db, mes, restaurante.id, 1).atual;
-  const custosDaPrevia = [c.compras ?? comprasRegistradas, fixos, aluguel];
-  const custoDiarioPreliminar = custosDaPrevia.every(
-    (valor) => typeof valor === "number" && Number.isFinite(valor) && valor >= 0,
-  ) ? custosDaPrevia.reduce<number>((total, valor) => total + (valor ?? 0), 0) / 30 : null;
+  const custoDiarioPreliminar = c.compras === undefined ? custoDiarioCapital({
+    compras: comprasRegistradas ?? undefined, fixos, aluguel,
+  }) : result.diario;
   function save(next: Capital) {
     setDraft(next);
     latest.current = next;
@@ -114,6 +115,7 @@ export function CapitalGiro({
       minimumFractionDigits: 1,
       maximumFractionDigits: 1,
     });
+  const dias = (valor: number | null) => valor === null ? "pendente" : `${decimal(valor)} dias`;
   const mix = c.pagamentos.reduce((sum, p) => sum + (p.percentual ?? 0), 0);
   const fields = [
     ["faturamento", "Faturamento médio mensal (R$)", 100],
@@ -135,9 +137,13 @@ export function CapitalGiro({
         {result.necessario === null ? (
           <>Pendente: {result.pendentes.join("; ")}</>
         ) : (
-          <h2>O capital de giro necessário é {brl(result.necessario)}</h2>
+          <h2>
+            {c.estoqueEstimado ? "Capital de giro no cenário com estoque estimado" : "O capital de giro necessário é"}{" "}
+            {brl(result.necessario)}
+          </h2>
         )}
       </div>
+      {c.estoqueEstimado && <p className="notice">Estoque estimado para este cenário. Atualize o campo quando tiver o estoque médio conferido.</p>}
       <div className="notice">
         {comprasRegistradas === null ? (
           <p>Sem documentos registrados na aba Compras nesta competência.</p>
@@ -178,15 +184,16 @@ export function CapitalGiro({
               step="0.01"
               value={c[key] === undefined ? "" : c[key]! / factor}
               placeholder={referencia === undefined ? undefined : brl(referencia)}
-              onChange={(e) =>
-                save({
-                  ...c,
-                  [key]:
-                    e.target.value === ""
-                      ? undefined
-                      : Math.round(Number(e.target.value) * factor * 100) / 100,
-                })
-              }
+              onChange={(e) => {
+                const valor = e.target.value === ""
+                  ? undefined : Math.round(Number(e.target.value) * factor * 100) / 100;
+                const next = { ...c, [key]: valor };
+                if (key === "estoqueDias" || key === "estoqueReais") {
+                  if (key === "estoqueReais" && c.estoqueEstimado) delete next.estoqueDias;
+                  delete next.estoqueEstimado;
+                }
+                save(next);
+              }}
             />
             {referencia !== undefined && c[key] === undefined && (
               <small>{key === "fixos" ? "Valor do DNA mensal" : "Valor do rateio da Vila"}</small>
@@ -231,12 +238,14 @@ export function CapitalGiro({
         PMR: prazo médio de recebimento · PME: prazo médio de estoque · PMP:
         prazo médio de pagamento. Ciclo financeiro = PMR + PME − PMP.
       </p>
-      {result.necessario !== null && (
+      {[result.pmr, result.pme, result.pmp].some((valor) => valor !== null) && (
         <p>
-          PMR: {decimal(result.pmr!)} dias · PME: {decimal(result.pme!)} dias ·
-          PMP: {decimal(result.pmp!)} dias · Ciclo: {decimal(result.ciclo!)}{" "}
-          dias · Custo diário: {brl(result.diario!)}
+          PMR {dias(result.pmr)} · PME {dias(result.pme)} · PMP {dias(result.pmp)} · Ciclo {dias(result.ciclo)}
+          {result.necessario !== null && result.diario !== null && ` · Custo diário ${brl(result.diario)}`}
         </p>
+      )}
+      {result.necessario === null && result.necessarioSemReserva !== null && (
+        <p>Necessidade antes da reserva <strong>{brl(result.necessarioSemReserva)}</strong></p>
       )}
     </Panel>
   );

@@ -32,6 +32,7 @@ export interface MovimentoCaixa {
   valorCentavos: number;
   compra_id?: string;
   vencimento?: string;
+  extratoOfxId?: string;
 }
 
 export function dataAtualCaixa() {

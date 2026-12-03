@@ -91,4 +91,29 @@ describe("capital de giro", () => {
       calcularCapital({ ...base, estoqueDias: 0, estoqueReais: 9999999 }).pme,
     ).toBe(0);
   });
+
+  it("reaproveita estoque zero e prazo confirmado sem estimar o mix de recebimentos", () => {
+    const resultado = calcularCapital({
+      restaurante_id: "bora", competencia: "2026-11",
+      compras: 248_464, fixos: 434_655, aluguel: 175_000,
+      fornecedores: 7, estoqueDias: 0, estoqueEstimado: true,
+      pagamentos: [{ nome: "Débito", percentual: 52.35, dias: 1.75 }],
+    });
+    expect(resultado).toMatchObject({
+      pme: 0, pmp: 7, pmr: null, ciclo: null, necessario: null, necessarioSemReserva: null,
+      pendentes: ["Reserva de segurança", "Mix de pagamentos completo (100%) e prazos"],
+    });
+    expect(resultado.diario).toBeCloseTo(28_603.966666);
+  });
+
+  it("calcula o ciclo e o valor antes da reserva sem presumir reserva zero", () => {
+    const resultado = calcularCapital({ ...base, reserva: undefined });
+    expect(resultado).toMatchObject({
+      pmr: 15, pme: 20, pmp: 10, ciclo: 25, diario: 160_000,
+      necessarioSemReserva: 4_000_000, necessario: null, pendentes: ["Reserva de segurança"],
+    });
+    expect(calcularCapital({ ...base, reserva: undefined, fornecedores: 90 })).toMatchObject({
+      ciclo: -55, necessarioSemReserva: 0, necessario: null,
+    });
+  });
 });

@@ -50,7 +50,8 @@ export function Numeric({
       try {
         next = numeroBR(String(value));
       } catch {}
-      if (n !== next) setText(formatarCampo(value));
+      const mudouVazio = (text.trim() === "") !== (String(value).trim() === "");
+      if (n !== next || mudouVazio) setText(formatarCampo(value));
     }
   }, [value]);
   return (

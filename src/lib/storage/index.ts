@@ -356,7 +356,12 @@ export function validarBackup(value: unknown): Database {
     throw new Error("Movimentação de caixa duplicada.");
   const comprasPorId = new Map((db.compras ?? []).map((c) => [c.id, c]));
   const comprasComLancamento = new Set<string>();
+  const idsExtrato = new Set((db.movimentosCaixa ?? []).map((m) => m.id));
   for (const movimento of db.movimentosCaixa ?? []) {
+    if (movimento.extratoOfxId !== undefined) {
+      if (idsExtrato.has(movimento.extratoOfxId)) throw new Error("Movimentação do extrato importada mais de uma vez.");
+      idsExtrato.add(movimento.extratoOfxId);
+    }
     if (movimento.compra_id === undefined) continue;
     if (comprasComLancamento.has(movimento.compra_id) ||
         comprasPorId.get(movimento.compra_id)?.restaurante_id !== movimento.restaurante_id)
