@@ -50,6 +50,20 @@ export interface Canal extends Registro {
   embalagem: number | null;
 }
 export type Unidade = "kg" | "g" | "L" | "ml" | "un";
+export interface ReferenciaMercado {
+  loja: string;
+  url: string;
+  data: string;
+}
+export interface PrecoHistoricoInsumo {
+  preco: number;
+  quantidade: number;
+  unidadesNaCompra?: number;
+  unidade: Unidade;
+  rendimento: number;
+  precoPendente?: boolean;
+  referenciaMercado?: ReferenciaMercado;
+}
 export interface Insumo extends Registro {
   arquivado?: boolean;
   conversoes?: { chave: string; conteudo: number; unidade: Unidade }[];
@@ -61,17 +75,7 @@ export interface Insumo extends Registro {
   rendimento: number;
   precoPendente?: boolean;
   categoria?: string;
-  historicoPrecos?: Record<
-    string,
-    {
-      preco: number;
-      quantidade: number;
-      unidadesNaCompra?: number;
-      unidade: Unidade;
-      rendimento: number;
-      precoPendente?: boolean;
-    }
-  >;
+  historicoPrecos?: Record<string, PrecoHistoricoInsumo>;
 }
 export interface ItemFicha {
   insumo_id: string;

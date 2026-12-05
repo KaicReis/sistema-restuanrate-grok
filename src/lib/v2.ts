@@ -1,5 +1,5 @@
 import { dnaParaPrecificacao } from "./base-precificacao";
-import type { Database, DNA, Insumo } from "./types";
+import type { Database, DNA, Insumo, PrecoHistoricoInsumo } from "./types";
 import {
   calcularPrecoDNA,
   entradaPreco,
@@ -11,17 +11,45 @@ import { fixosOperacionaisVigentes } from "./fixos";
 import { aluguelVigente, operacoes, rateioAluguel, ratear } from "./rateio";
 
 export { operacoes, operacoesDoAluguel, rateioAluguel, ratear, validarRateio } from "./rateio";
+
+export function precoHistoricoVigente(insumo: Insumo, mes: string) {
+  const competencia = Object.keys(insumo.historicoPrecos ?? {})
+    .filter((m) => m <= mes)
+    .sort()
+    .at(-1);
+  return competencia ? insumo.historicoPrecos?.[competencia] : undefined;
+}
+
+export function urlReferenciaMercado(value: unknown) {
+  if (typeof value !== "string" || value.length > 2048 || !/^https:\/\//i.test(value)) return;
+  try {
+    const url = new URL(value);
+    if (!url.username && !url.password) return url.href;
+  } catch {
+    return;
+  }
+}
+
+export function precoInsumoAposEdicao(
+  anterior: PrecoHistoricoInsumo | undefined,
+  editado: Omit<PrecoHistoricoInsumo, "referenciaMercado">,
+): PrecoHistoricoInsumo {
+  if (!anterior?.referenciaMercado || editado.precoPendente ||
+      anterior.preco !== editado.preco || anterior.quantidade !== editado.quantidade ||
+      anterior.unidade !== editado.unidade) return editado;
+  return { ...editado, referenciaMercado: anterior.referenciaMercado };
+}
+
 export function insumosMes(db: Database, mes: string): Insumo[] {
   return db.insumos.map((i) => {
-    const keys = Object.keys(i.historicoPrecos ?? {})
-      .filter((m) => m <= mes)
-      .sort();
-    const snapshot = i.historicoPrecos?.[keys[keys.length - 1] ?? ""];
-    return snapshot
-      ? { ...i, ...snapshot, unidadesNaCompra: snapshot.unidadesNaCompra }
-      : i.historicoPrecos && Object.keys(i.historicoPrecos).length
-        ? { ...i, preco: 0, precoPendente: true, unidadesNaCompra: undefined }
-        : i;
+    const snapshot = precoHistoricoVigente(i, mes);
+    if (snapshot) {
+      const { preco, quantidade, unidade, rendimento, precoPendente, unidadesNaCompra } = snapshot;
+      return { ...i, preco, quantidade, unidade, rendimento, precoPendente, unidadesNaCompra };
+    }
+    return i.historicoPrecos && Object.keys(i.historicoPrecos).length
+      ? { ...i, preco: 0, precoPendente: true, unidadesNaCompra: undefined }
+      : i;
   });
 }
 export function dnaComRateio(db: Database, id: string, mes: string): DNA {

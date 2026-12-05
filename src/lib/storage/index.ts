@@ -1,8 +1,9 @@
 import { pedidosRealizadosNoCanal } from "../vendas-anotai";
 import { v3Schema } from "../validation-v3";
+import { z } from "zod";
 import type { Database } from "../types";
 import { migrar } from "./migrate";
-import { validarRateio } from "../v2";
+import { urlReferenciaMercado, validarRateio } from "../v2";
 import { criarBase } from "./seed";
 import { insumoDeEmbalagem, unidadesFicha } from "../dna";
 import { recebimentosSchema } from "../recebimentos";
@@ -20,6 +21,7 @@ const unidadesNaCompraValidas = (v: unknown) =>
   v === undefined || (typeof v === "number" && Number.isSafeInteger(v) && v > 0);
 const month = (v: unknown) =>
   typeof v === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(v);
+const dataReferencia = z.iso.date();
 export function validarBackup(value: unknown): Database {
   if (!object(value) || ![1, 2].includes(value.version as number))
     throw new Error("Backup inválido ou versão não suportada.");
@@ -104,6 +106,7 @@ export function validarBackup(value: unknown): Database {
     db.insumos.some(
       (i) =>
         !text(i.nome) ||
+        Object.hasOwn(i, "referenciaMercado") ||
         (i.arquivado !== undefined && typeof i.arquivado !== "boolean") ||
         !unidades.includes(i.unidade) ||
         !unidadesNaCompraValidas(i.unidadesNaCompra) ||
@@ -227,10 +230,11 @@ export function validarBackup(value: unknown): Database {
       new Set(db.alugueis.map((a) => a.competencia)).size !== db.alugueis.length
     )
       throw new Error("Aluguel duplicado no mês.");
-    for (const i of db.insumos)
-      for (const [mes, h] of Object.entries(i.historicoPrecos ?? {}))
+    for (const i of db.insumos) {
+      for (const [mes, h] of Object.entries(i.historicoPrecos ?? {})) {
         if (
           (mes !== "0000-01" && !month(mes)) ||
+          !object(h) ||
           !money(h.preco) ||
           !num(h.quantidade) ||
           h.quantidade <= 0 ||
@@ -240,6 +244,16 @@ export function validarBackup(value: unknown): Database {
           !unidadesNaCompraValidas(h.unidadesNaCompra)
         )
           throw new Error("Histórico de insumo inválido.");
+        const referencia = h.referenciaMercado;
+        if (referencia !== undefined && (
+          !object(referencia) ||
+          !text(referencia.loja) ||
+          !urlReferenciaMercado(referencia.url) ||
+          !dataReferencia.safeParse(referencia.data).success ||
+          h.preco <= 0 || h.precoPendente
+        )) throw new Error("Referência de mercado inválida no histórico de insumo.");
+      }
+    }
     for (const d of db.dnas)
       if (
         (d.cmvReal !== undefined && !money(d.cmvReal)) ||
