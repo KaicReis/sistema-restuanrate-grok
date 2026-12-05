@@ -81,14 +81,14 @@ function precoPorMedida(insumo: PrecoInsumo) {
   return preco ? `${moedaInsumo.format(preco.valor / 100)} / ${preco.unidade}` : "Preço pendente";
 }
 
-function FontePrecoProvisorio({ fonte, link = true }: { fonte: ReferenciaMercado; link?: boolean }) {
+function FontePrecoReferencia({ fonte, link = true }: { fonte: ReferenciaMercado; link?: boolean }) {
   const url = link ? urlReferenciaMercado(fonte.url) : undefined;
   return (
     <>
-      Preço provisório · {url
+      Preço de referência · {url
         ? <a href={url} target="_blank" rel="noopener noreferrer" style={{ textDecoration: "underline" }}>{fonte.loja}</a>
         : fonte.loja}
-      {" · "}<time dateTime={fonte.data}>{fonte.data.split("-").reverse().join("/")}</time>
+      {" · Consulta em "}<time dateTime={fonte.data}>{fonte.data.split("-").reverse().join("/")}</time>
     </>
   );
 }
@@ -99,8 +99,8 @@ function precoPosterior(insumo: Insumo, mes: string) {
     .sort(([a], [b]) => a.localeCompare(b));
   for (const [competencia, preco] of historico) {
     if (normalizarPrecoInsumo(preco)) {
-      const tipo = preco.referenciaMercado ? "Preço provisório" : "Preço";
-      return `${tipo} em ${competencia.split("-").reverse().join("/")} · ${precoPorMedida(preco)}`;
+      const tipo = preco.referenciaMercado ? "Preço de referência" : "Preço";
+      return `${tipo} a partir de ${competencia.split("-").reverse().join("/")} · ${precoPorMedida(preco)}`;
     }
   }
 }
@@ -357,8 +357,8 @@ export function Insumos() {
         </AddButton>
       </div>
       <div className="notice">
-        Preços e condições de compra são guardados por mês. Preço em branco
-        significa pendente. VM e VG são tamanhos com custos independentes.
+        Cada preço vale a partir do mês em que foi lançado e segue nos meses seguintes até um novo lançamento de preço.
+        Preço em branco significa pendente. VM e VG são tamanhos com custos independentes.
         Embalagens devem entrar na ficha OU no custo do canal.
       </div>
       <AlertasInsumos alertas={alertas} />
@@ -413,7 +413,7 @@ export function Insumos() {
                 </div>
                 <div>
                   <strong className={i.precoPendente ? "negative" : ""}>{precoPorMedida(i)}</strong>
-                  {fonte && <small><FontePrecoProvisorio fonte={fonte} link={false} /></small>}
+                  {fonte && <small><FontePrecoReferencia fonte={fonte} link={false} /></small>}
                   {referenciasPosteriores.has(i.id) && <small>{referenciasPosteriores.get(i.id)}</small>}
                 </div>
                 <button
@@ -461,7 +461,11 @@ export function Insumos() {
                 {error}
               </p>
             )}
-            {referenciaMercado && <p className="notice warning"><FontePrecoProvisorio fonte={referenciaMercado} /></p>}
+            {referenciaMercado && (
+              <p className="notice">
+                <FontePrecoReferencia fonte={referenciaMercado} />. Esse preço continua valendo até você lançar uma nova compra vinculada ou atualizar o valor.
+              </p>
+            )}
             <Field label="Nome">
               <input name="nome" required defaultValue={record?.nome} />
             </Field>
@@ -533,7 +537,7 @@ export function Insumos() {
                         ? "Base migrada da v1"
                         : m.split("-").reverse().join("/")}{" "}
                       · {precoPorMedida(h)}
-                      {h.referenciaMercado && <> · <FontePrecoProvisorio fonte={h.referenciaMercado} /></>}
+                      {h.referenciaMercado && <> · <FontePrecoReferencia fonte={h.referenciaMercado} /></>}
                     </p>
                   ))}
               </Panel>
