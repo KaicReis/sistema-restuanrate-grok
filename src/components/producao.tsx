@@ -26,6 +26,7 @@ import type {
   ItemFicha,
   Produto,
   ReceitaCasa,
+  ReferenciaMercado,
   Unidade,
 } from "@/lib/types";
 import {
@@ -42,7 +43,7 @@ import {
   unidadeUso,
   unidadesFicha,
 } from "@/lib/dna";
-import { insumosMes } from "@/lib/v2";
+import { insumosMes, precoHistoricoVigente, precoInsumoAposEdicao, urlReferenciaMercado } from "@/lib/v2";
 import { compraDeReferencia, referenciaDaLinha } from "@/lib/purchases";
 import { pendenciasFicha } from "@/lib/pendencias-ficha";
 import { normalizarPrecoInsumo, type PrecoInsumo } from "@/lib/relatorio-insumos";
@@ -80,13 +81,26 @@ function precoPorMedida(insumo: PrecoInsumo) {
   return preco ? `${moedaInsumo.format(preco.valor / 100)} / ${preco.unidade}` : "Preço pendente";
 }
 
+function FontePrecoProvisorio({ fonte, link = true }: { fonte: ReferenciaMercado; link?: boolean }) {
+  const url = link ? urlReferenciaMercado(fonte.url) : undefined;
+  return (
+    <>
+      Preço provisório · {url
+        ? <a href={url} target="_blank" rel="noopener noreferrer" style={{ textDecoration: "underline" }}>{fonte.loja}</a>
+        : fonte.loja}
+      {" · "}<time dateTime={fonte.data}>{fonte.data.split("-").reverse().join("/")}</time>
+    </>
+  );
+}
+
 function precoPosterior(insumo: Insumo, mes: string) {
   const historico = Object.entries(insumo.historicoPrecos ?? {})
     .filter(([competencia]) => competencia > mes)
     .sort(([a], [b]) => a.localeCompare(b));
   for (const [competencia, preco] of historico) {
     if (normalizarPrecoInsumo(preco)) {
-      return `Preço em ${competencia.split("-").reverse().join("/")} · ${precoPorMedida(preco)}`;
+      const tipo = preco.referenciaMercado ? "Preço provisório" : "Preço";
+      return `${tipo} em ${competencia.split("-").reverse().join("/")} · ${precoPorMedida(preco)}`;
     }
   }
 }
@@ -152,7 +166,8 @@ export function Insumos() {
       (i) => i.restaurante_id === restaurante.id,
     ),
     record = edit && edit !== "new" ? edit : null;
-  const referencia = record ? compraDeReferencia(db, record, mes) : undefined;
+  const referenciaMercado = record ? precoHistoricoVigente(record, mes)?.referenciaMercado : undefined;
+  const referencia = record && !referenciaMercado ? compraDeReferencia(db, record, mes) : undefined;
   const dadosVisiveis = record && referencia ? dadosVisiveisDaCompra(record, referencia.linha) : record;
   const pendentes = rows.filter((i) => i.precoPendente && !insumoArquivado(i));
   const referenciasPosteriores = new Map(pendentes.flatMap((insumo) => {
@@ -264,6 +279,11 @@ export function Insumos() {
       if (
         atualizar((d) => {
           const original = d.insumos.find((i) => i.id === record?.id);
+          const vigente = original ? precoHistoricoVigente(original, mes) : undefined;
+          if (record && referenciaMercado && (!vigente || vigente.preco !== record.preco ||
+              vigente.quantidade !== record.quantidade || vigente.unidade !== record.unidade)) {
+            throw new Error("O preço mudou desde que você abriu o insumo. Abra o cadastro novamente para editar.");
+          }
           if (original) preservarUnidadesDeFicha(d, record ?? original, unidade);
           const historicoAnterior = original?.historicoPrecos ??
             (original
@@ -278,13 +298,17 @@ export function Insumos() {
                   },
                 }
               : {});
-          const historicoPrecos = { ...historicoAnterior, [mes]: snapshot };
+          const historicoPrecos = { ...historicoAnterior, [mes]: precoInsumoAposEdicao(vigente, snapshot) };
           const ultimaCompetencia = Object.keys(historicoPrecos).sort().at(-1)!;
-          const ultimo = historicoPrecos[ultimaCompetencia];
+          const { preco, quantidade, unidade: unidadeAtual, rendimento, precoPendente, unidadesNaCompra } = historicoPrecos[ultimaCompetencia];
           const i: Insumo = {
             ...original,
-            ...ultimo,
-            unidadesNaCompra: ultimo.unidadesNaCompra,
+            preco,
+            quantidade,
+            unidade: unidadeAtual,
+            rendimento,
+            precoPendente,
+            unidadesNaCompra,
             id: record?.id ?? crypto.randomUUID(),
             restaurante_id: restaurante.id,
             nome: formString(f, "nome"),
@@ -350,7 +374,8 @@ export function Insumos() {
               (status !== "pendentes" || i.precoPendente),
           )
           .map((i) => {
-            const compraInsumo = compraDeReferencia(db, i, mes);
+            const fonte = precoHistoricoVigente(i, mes)?.referenciaMercado;
+            const compraInsumo = fonte ? undefined : compraDeReferencia(db, i, mes);
             const lote = compraInsumo ? dadosVisiveisDaCompra(i, compraInsumo.linha) : i;
             return (
               <div
@@ -388,6 +413,7 @@ export function Insumos() {
                 </div>
                 <div>
                   <strong className={i.precoPendente ? "negative" : ""}>{precoPorMedida(i)}</strong>
+                  {fonte && <small><FontePrecoProvisorio fonte={fonte} link={false} /></small>}
                   {referenciasPosteriores.has(i.id) && <small>{referenciasPosteriores.get(i.id)}</small>}
                 </div>
                 <button
@@ -435,6 +461,7 @@ export function Insumos() {
                 {error}
               </p>
             )}
+            {referenciaMercado && <p className="notice warning"><FontePrecoProvisorio fonte={referenciaMercado} /></p>}
             <Field label="Nome">
               <input name="nome" required defaultValue={record?.nome} />
             </Field>
@@ -506,6 +533,7 @@ export function Insumos() {
                         ? "Base migrada da v1"
                         : m.split("-").reverse().join("/")}{" "}
                       · {precoPorMedida(h)}
+                      {h.referenciaMercado && <> · <FontePrecoProvisorio fonte={h.referenciaMercado} /></>}
                     </p>
                   ))}
               </Panel>
